@@ -178,3 +178,23 @@ def phoi(v: Video, nen: Path, kq: dict, toc: float, dai: float, thu: Path,
     tep_ra = thu / "vieneu_phoi_vi.wav"
     ghi_wav(np.clip(mix,-1,1), tep_ra)
     return tep_ra, report
+
+
+def them_ting(nguon: Path, ra: Path, thong_ke: dict) -> Path:
+    khung = thong_ke.get("khung_bam_follow")
+    if khung is None:
+        return nguon
+    fps = thong_ke["fps"]
+    dai = thong_ke["khung"] / fps
+    mix = _co_dai(doc_tieng(nguon, dai), round(dai * SR))
+    a = round(khung / fps * SR)
+    ket_sach = round((thong_ke["khung"] - 10) / fps * SR)
+    n = min(round(.16 * SR), ket_sach - a)
+    if n < 2:
+        return nguon
+    t = np.arange(n) / SR
+    bao = np.minimum(t / .004, 1) * np.exp(-t * 27) * (1 - t / (n / SR))
+    ting = .13 * bao * (np.sin(2*np.pi*1318.51*t) + .32*np.sin(2*np.pi*1975.53*t))
+    mix[a:a+n] = np.clip(mix[a:a+n] + ting[:, None], -1, 1)
+    ghi_wav(mix, ra)
+    return ra

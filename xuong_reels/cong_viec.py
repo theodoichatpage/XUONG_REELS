@@ -16,7 +16,7 @@ from .nen import (NGON_NGU, LoiNguoiDung, NguCanh, chay, doc_json, doc_tieng, gh
 from .tai import lay_video
 
 GIU_KHUNG_MAC_DINH = {"phong_cach": "goc", "toc_do": 1.0, "binh_luan": False,
-                     "follow": False, "phong_to": False, "am_thanh": "giu_goc"}
+                     "follow": True, "phong_to": False, "am_thanh": "giu_goc"}
 MAC_DINH = {**GIU_KHUNG_MAC_DINH, "ngon_ngu": ["en", "ja", "ko", "th", "vi"],
             "ten_kenh": "Pivolto", "thu_muc_xuat": ""}
 
@@ -92,9 +92,11 @@ class Viec:
         cl = dich.cau_lenh(self.ma, dong, v, anh_dong, anh_c, self.cd.get("ten_kenh", ""))
         if de_vi:
             cl += ("\nBối cảnh đã kiểm: video tiếng dế và nhiệt độ. Đếm tiếng trong 14 giây, "
-                   "phép tính gốc 30 tiếng gáy + 40 = 70 độ F, xấp xỉ 21 độ C. Chừa 0–14,55 giây cho tiếng dế. "
+                   "phép tính gốc 30 tiếng gáy + 40 = 70 độ F, xấp xỉ 21 độ C. "
                    "Bản này chạy 1× và quay về cảnh đầu sau 29,16 giây. "
-                   "Chỉ viết lời bình sau đoạn đếm và kết thúc trước 28,8 giây. "
+                   f"Viết một câu hỏi mở thật ngắn trong 0–{mau_de.KET_LOI_MO_DAU:g} giây, đọc đủ nguyên câu: Nghe tiếng dế, đoán nhiệt độ. "
+                   f"Chừa từ {mau_de.KET_LOI_MO_DAU:g} đến {mau_de.KET_DOAN_NGHE_DE:g} giây cho tiếng dế. "
+                   "Sau phần đếm, chỉ thêm lời nếu cần làm rõ chi tiết. Kết thúc lời trước 26,9 giây. "
                    'Dùng tình huống phù hợp với nội dung và trả "dong": [].')
         (self.thu / "cau_lenh.txt").write_text(cl, encoding="utf-8")
         self.dat(buoc="cho_chatgpt", anh=[str(p) for p in anh_dong + [anh_c]])
@@ -112,7 +114,7 @@ class Viec:
         du_lieu = dich.tim_json(chu)
         if isinstance(du_lieu, dict) and self.cd["ngon_ngu"] == ["vi"] and mau_de.khop(v):
             tieng = du_lieu.get("giu_tieng_goc")
-            du_lieu["giu_tieng_goc"] = (tieng if isinstance(tieng, list) else []) + [{"tu": 0, "den": 14.55}]
+            du_lieu["giu_tieng_goc"] = (tieng if isinstance(tieng, list) else []) + [{"tu": mau_de.KET_LOI_MO_DAU, "den": mau_de.KET_DOAN_NGHE_DE}]
         kq, loi = dich.doc_tra_loi(du_lieu, dong, v.thoi_luong)
         if not kq:
             raise LoiNguoiDung("Trả lời của ChatGPT không có khối JSON đúng mẫu:\n" + "; ".join(loi))
@@ -121,7 +123,13 @@ class Viec:
         return loi
 
     # --------------------------------------------------------- bước 5–7
-    def xuat(self, ctx: NguCanh) -> Path:
+    def tep_ra(self, ngon: str) -> Path | None:
+        """Tệp MP4 đã xuất gần nhất của một thứ tiếng (None nếu chưa có)."""
+        p = (self.tt.get("tep") or {}).get(ngon)
+        return Path(p) if p and Path(p).is_file() else None
+
+    def xuat(self, ctx: NguCanh, ngon_chon: list[str] | None = None) -> Path:
+        """Dựng các bản; ngon_chon = chỉ làm lại vài thứ tiếng (thư mục _NN mới, bản cũ giữ nguyên)."""
         cd = self.cd
         v = mo_video(Path(self.tt["video"]))
         dong = doc_json(self.thu / "dong.json", [])
@@ -130,7 +138,7 @@ class Viec:
         kenh = set(kq.get("ten_kenh", []))
         dong = [{**d, "en": (kq.get("ban", {}).get(d["id"]) or {}).get("en", d["en"]), "ten_kenh": d["id"] in kenh}
                 for d in dong if d["id"] not in bo]
-        ngon = [n for n in cd["ngon_ngu"] if n in NGON_NGU] or ["en"]
+        ngon = [n for n in (ngon_chon or cd["ngon_ngu"]) if n in NGON_NGU] or ["en"]
         goc = Path(cd.get("thu_muc_xuat") or thu_muc_xuat_mac_dinh())
         ra = thu_muc_moi(goc, ten_an_toan(self.tt.get("ten") or "video", 60))
         self.dat(thu_muc_ra=str(ra))
@@ -138,10 +146,11 @@ class Viec:
         if ngon == ["vi"] and mau_de.khop(v):
             with thu_muc_tam() as tam:
                 hinh_vi = tam / "hinh_vi.mp4"
-                tk = mau_de.dung(v, hinh_vi, ctx.con(0, 0.94, ""), cd.get("ten_kenh"), bool(cd.get("follow")))
+                tk = mau_de.dung(v, hinh_vi, ctx.con(0, 0.94, ""), cd.get("ten_kenh"), bool(cd.get("follow", True)))
                 dich_vi = ra / f"{ten_an_toan(self.tt.get('ten') or 'video',60)}_VI.mp4"
                 am_vi, phoi_vi = loi_binh.phoi(v, v.path, kq, 1, tk["thoi_luong_ra"], tam, ctx,
-                                                mau_de.CTA[1] / 30)
+                                                mau_de.MOC_CHUA_LOI_BINH / 30)
+                am_vi = loi_binh.them_ting(am_vi, tam / "ting_vi.wav", tk)
                 if am_vi == v.path:
                     code, _, err = chay([tim_ffmpeg(), "-v", "error", "-y", "-i", str(hinh_vi), "-i", str(v.path),
                                           "-map", "0:v:0", "-map", "1:a:0", "-c", "copy",
@@ -154,7 +163,7 @@ class Viec:
                 ghi_json(ra / "loi_binh_vi.json", phoi_vi)
             ghi_json(ra / "bao_cao.json", {"thong_ke": tk, "am_thanh": "luong_goc", "toc_do": 1,
                                          "loi_binh_vi": phoi_vi})
-            self.dat(buoc="xong", xong_luc=dt.datetime.now().isoformat(timespec="seconds"))
+            self._ghi_tep(ra, ["vi"])
             ctx.tien_do(1.0, "Xong")
             return ra
         toc = float(cd.get("toc_do") or 1.0)
@@ -165,7 +174,7 @@ class Viec:
         tk = dung.dung(v, dong, kq.get("ban", {}), hinh, ctx.con(0, 0.85, ""), phong_cach=cd["phong_cach"],
                        toc_do=toc, phong_to=kq.get("phong_to") if cd.get("phong_to") else [],
                        binh_luan=kq.get("binh_luan") if cd.get("binh_luan") else [], ten_kenh=cd.get("ten_kenh", ""),
-                       follow=bool(cd.get("follow")))
+                       follow=bool(cd.get("follow", True)))
         tk.pop("binh_luan", None)
         ctx.log(f"Dựng xong {tk['khung']} khung ({tk['thoi_luong_ra']} giây), phóng to {len(tk['phong_to'])} đoạn.")
         dai = tk["thoi_luong_ra"]
@@ -204,15 +213,25 @@ class Viec:
         for i, n in enumerate(ngon):
             ctx.kiem_huy()
             ctx.tien_do(0.9 + 0.1 * i / len(ngon), f"Ghép tiếng bản {n.upper()}")
-            ghep_tieng(hinh[n], tieng[n], ra / f"{ten}_{n.upper()}.mp4")
+            am = loi_binh.them_ting(tieng[n], tam / f"ting_{n}.wav", tk)
+            ghep_tieng(hinh[n], am, ra / f"{ten}_{n.upper()}.mp4")
         db = kq.get("dang_bai") or {}
         (ra / "dang_bai.txt").write_text(dich.van_ban_dang_bai(db, ngon), encoding="utf-8")
         ghi_json(ra / "dang_bai.json", db)
         ghi_json(ra / "bao_cao.json", bao_cao)
         shutil.rmtree(tam, ignore_errors=True)
-        self.dat(buoc="xong", xong_luc=dt.datetime.now().isoformat(timespec="seconds"))
+        self._ghi_tep(ra, ngon)
         ctx.tien_do(1.0, "Xong")
         return ra
+
+    def _ghi_tep(self, ra: Path, ngon: list[str]) -> None:
+        ten = ten_an_toan(self.tt.get("ten") or "video", 60)
+        tep = dict(self.tt.get("tep") or {})
+        for n in ngon:
+            p = ra / f"{ten}_{n.upper()}.mp4"
+            if p.is_file():
+                tep[n] = str(p)
+        self.dat(buoc="xong", tep=tep, xong_luc=dt.datetime.now().isoformat(timespec="seconds"))
 
 
 def _rms(x: np.ndarray) -> float:

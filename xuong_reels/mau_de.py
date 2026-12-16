@@ -10,9 +10,15 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from . import nen
+from . import dung as dung_chung, nen
 
-font = Path(__file__).with_name("font") / "Tiny5.ttf"
+FONT_DIR = Path(__file__).with_name("font")
+
+
+@lru_cache(maxsize=32)
+def bynex(size):
+    return ImageFont.truetype(str(FONT_DIR / "XFVN-Bynex-Regular.ttf"), size)
+
 yellow = (110, 219, 255)
 cream = (226, 246, 255)
 black = (22, 20, 27)
@@ -21,7 +27,10 @@ SO_KHUNG = 896
 # Mốc xuất hiện quét trực tiếp từ pixel chữ của nguồn 720x1280 / 30 fps.
 MOC = (3, 115, 227, 241, 339, 423, 437, 549, 605, 661, 717, 815)
 CAPTION_GOC = ((428, 42), (536, 42), (382, 28))
-CTA = (818, 875)
+CTA = (817, dung_chung.khoang_follow(SO_KHUNG, 30)[1])
+MOC_CHUA_LOI_BINH = 875
+KET_LOI_MO_DAU = 2.05
+KET_DOAN_NGHE_DE = 14.55
 
 def khop(video):
     if (video.rong, video.cao, video.fps) != (720, 1280, 30) or abs(video.thoi_luong - 30) > 0.3:
@@ -30,28 +39,34 @@ def khop(video):
         return file_digest(f, "sha256").hexdigest() == SHA256
 
 @lru_cache(maxsize=256)
-def glyph(s,size,color,edge,target_width):
-    if size >= 70:
-        f = ImageFont.truetype("C:/Windows/Fonts/seguisb.ttf", size)
-    else:
-        f = ImageFont.truetype(str(font), size)
-        f.set_variation_by_axes([400, 100, 0, 0, 0])
-    x,y,r,b=f.getbbox(s)
-    im=Image.new("L",(r-x+8,b-y+8))
-    ImageDraw.Draw(im).text((4-x,4-y),s,font=f,fill=255)
-    mask=np.asarray(im)
-    mask=np.where(mask>=100,255,0).astype(np.uint8)
-    # Thicken the fill separately from the original-style dark outline.
-    weight=1
-    mask=cv2.dilate(mask,np.ones((weight,weight),np.uint8))
-    xx,yy,w,h=cv2.boundingRect(mask)
-    mask=mask[yy:yy+h,xx:xx+w]
-    height = 84 if size >= 100 else (28 if size >= 70 else (10 if size == 24 else h))
-    if size >= 70:
-        width = min(round(w * height / h), round(target_width*2) if target_width else 615)
-    else:
-        width = round(target_width*2) if target_width else w
-    mask=cv2.resize(mask,(width,height),interpolation=cv2.INTER_AREA if size>=70 else cv2.INTER_NEAREST)
+def glyph(s,size,color,edge,target_width,height_limit=None):
+    font = bynex(max(56, size))
+    xap_xi = s.startswith("≈ ")
+    if xap_xi:
+        s = s[2:]
+    x, y, r, b = font.getbbox(s)
+    prefix = round(font.size * .68) if xap_xi else 0
+    im = Image.new("L", (r - x + 8 + prefix, b - y + 8))
+    draw = ImageDraw.Draw(im)
+    draw.text((4 - x + prefix, 4 - y), s, font=font, fill=255)
+    if xap_xi:
+        step = max(2, round(font.size / 10))
+        for yy in (4 + (b - y) // 3, 4 + (b - y) // 3 + 2 * step):
+            draw.line([(4, yy), (4 + step, yy - step), (4 + 3 * step, yy),
+                       (4 + 4 * step, yy - step)], fill=255, width=step)
+    mask = np.where(np.asarray(im) >= 100, 255, 0).astype(np.uint8)
+    xx, yy, w, h = cv2.boundingRect(mask)
+    if not w or not h:
+        return np.zeros((1, 1, 4), np.uint8)
+    mask = mask[yy:yy+h, xx:xx+w]
+    height = {106: 84, 80: 28, 34: 33, 25: 25, 24: 10, 13: 8}.get(size, size)
+    if height_limit is not None:
+        height = min(height, height_limit)
+    width_limit = round(target_width * 2) if target_width else 615
+    scale = min(height / h, width_limit / w)
+    mask = cv2.resize(mask, (max(1, round(w * scale)), max(1, round(h * scale))),
+                      interpolation=cv2.INTER_AREA if height_limit else cv2.INTER_NEAREST)
+    mask = np.where(mask >= 96, 255, 0).astype(np.uint8)
     p=edge+2
     mask=np.pad(mask,p)
     rim=cv2.dilate(mask,np.ones((2*edge+1,2*edge+1),np.uint8))
@@ -60,8 +75,8 @@ def glyph(s,size,color,edge,target_width):
     tile[mask>0,:3]=color
     tile[:,:,3]=rim
     return tile
-def put(fr,s,x,y,size,color=cream,edge=2,center=True,width=0):
-    a=glyph(s,size,color,edge,width)
+def put(fr,s,x,y,size,color=cream,edge=2,center=True,width=0,height_limit=None):
+    a=glyph(s,size,color,edge,width,height_limit)
     h,w=a.shape[:2]; x=round(x*2-w/2) if center else round(x*2)
     y=round(y*2-h/2)
     if x<0 or y<0 or x+w>fr.shape[1] or y+h>fr.shape[0]: return
@@ -73,9 +88,8 @@ def caption_lines(lines):
     layers=[]
     for spans,height,target_width in lines:
         faces=[]
-        for part,color,weight in spans:
-            name = "seguisb.ttf" if weight >= 500 else "segoeui.ttf"
-            f = ImageFont.truetype(f"C:/Windows/Fonts/{name}", 56)
+        for part,color in spans:
+            f = bynex(56)
             faces.append((part,color,f))
         top=min(f.getbbox(part)[1] for part,_,f in faces)
         bot=max(f.getbbox(part)[3] for part,_,f in faces)
@@ -93,9 +107,9 @@ def caption_lines(lines):
         src[:,:,3]=mask[y:y+h,x:x+w]
         scale = min(height / h, (target_width or 615) / w)
         w, height = round(w * scale), round(h * scale)
-        src = cv2.resize(src, (w,height), interpolation=cv2.INTER_AREA)
-        src=np.pad(src,((3,3),(3,3),(0,0)))
-        rim=cv2.dilate(src[:,:,3],np.ones((3,3),np.uint8))
+        src = cv2.resize(src, (w,height), interpolation=cv2.INTER_NEAREST)
+        src=np.pad(src,((4,4),(4,4),(0,0)))
+        rim=cv2.dilate(src[:,:,3],np.ones((7,7),np.uint8))
         src[:,:,:3][src[:,:,3]==0]=black
         src[:,:,3]=rim
         layers.append(src)
@@ -115,8 +129,8 @@ def sky_restore(fr,clean_frame,rect):
     x,y,r,b=[round(q*2) for q in rect]
     area=fr[y:b,x:r]
     reference=clean_frame[y:b,x:r]
-    edges=np.concatenate((fr[y:b,24:62],fr[y:b,657:710]),axis=1)
-    clean_edges=np.concatenate((clean_frame[y:b,24:62],clean_frame[y:b,657:710]),axis=1)
+    edges=fr[y:b,24:52]
+    clean_edges=clean_frame[y:b,24:52]
     offset=np.median(edges,axis=1)-np.median(clean_edges,axis=1)
     plate=np.clip(reference.astype(float)+offset[:,None,:],0,255).astype(np.uint8)
     # The clean reference contains a thermometer at a different position.
@@ -144,30 +158,6 @@ def erase(fr,rect,kind):
     else: m=(peak<143)|(rr<120)
     m=cv2.dilate(m.astype("uint8"),np.ones((13,13),"uint8"))
     if np.any(m):area[:]=cv2.inpaint(area,m,3,cv2.INPAINT_TELEA)
-def badge(fr,t):
-    # Render a pixel-grid sprite at 1/3 resolution, then expand with nearest neighbor.
-    stage=min(1,(t-27.1)/.43)
-    clicked=t>=28.32
-    sprite=np.zeros((85,242,4),dtype=np.uint8)
-    off=round((1-stage)*14)
-    c=(83,231,173,255) if clicked else (120,229,255,255)
-    cv2.rectangle(sprite,(7,11+off),(223,66+off),(23,26,35,255),-1)
-    cv2.rectangle(sprite,(8,12+off),(222,65+off),c,2)
-    img=sprite[:,:,:3].copy()
-    put(img,"ĐÃ THEO DÕI" if clicked else "+ THEO DÕI",55,20+off/2,21,tuple(c[:3]),1,width=82)
-    sprite[:,:,:3]=img
-    px=round(232-29*np.clip((t-27.65)/.67,0,1)); py=round(77-47*np.clip((t-27.65)/.67,0,1))
-    arrow=np.array([[0,0],[0,22],[6,16],[11,25],[16,22],[11,14],[21,14]])+(px,py)
-    cv2.fillPoly(sprite,[arrow],(251,252,255,255));cv2.polylines(sprite,[arrow],True,(16,20,28,255),2)
-    if 28.32<=t<28.52:
-        for dx,dy in [(-7,-4),(6,-8),(-8,5)]:
-            cv2.line(sprite,(px+dx,py+dy),(px+2*dx,py+2*dy),c,2)
-    a=cv2.resize(sprite,None,fx=2,fy=2,interpolation=cv2.INTER_NEAREST)
-    x=(720-a.shape[1])//2;y=860
-    region=fr[y:y+a.shape[0],x:x+a.shape[1]]
-    opacity=a[:,:,3:]/255 * min(1.0, (CTA[1] / 30 - t) / 0.18)
-    region[:]=region*(1-opacity)+a[:,:,:3]*opacity
-
 def _muc_nhiet_ke(fr, cold):
     """Trả tọa độ mặt nhiệt kế tại đúng khung hiện tại, hoặc None."""
     small = cv2.resize(fr, (360, 640), interpolation=cv2.INTER_AREA)
@@ -194,9 +184,8 @@ def _muc_nhiet_ke(fr, cold):
     return left, top, bot
 
 
-def _nhiet_ke(fr, plate, cold, ten_kenh):
+def _nhiet_ke(fr, plate, cold):
     left, top, bot = plate
-    xc = left + (14 if cold else 18)
     step = (bot-top)*.133
     for k, label in enumerate(("°C", "32", "27", "21", "16", "10", "4")):
         yy = max(top+8, round(top+(bot-top)*.177+(k-1)*step))
@@ -208,15 +197,83 @@ def _nhiet_ke(fr, plate, cold, ten_kenh):
             paper = (222,211,175) if cold else (178,216,235)
         fr[y0:y1,x0:x1] = paper
         put(fr, label, left+(5 if cold else 7), yy, 24, (32,37,55), 0, width=4 if label=="4" else 7.5)
-    y0 = bot+4
-    erase(fr,(xc-5,y0-3,xc+5,y0+111),"light")
+
+
+def _muc_kenh(fr):
+    b,g,r = cv2.split(fr.astype(np.int16))
+    cream = (r>155)&(g>135)&(b>91)&(r-b<115)&(r-g<62)
+    cool = (b>147)&(g>131)&(r>98)&(b-r<115)&(b-g<85)
+    return np.ascontiguousarray((cream | cool).astype(np.uint8))
+
+
+def _mau_kenh(fr):
+    glyphs = _muc_kenh(fr[887:1067,552:570])
+    ra = []
+    for z in np.arange(.79,1.53,.017):
+        w,h = round(glyphs.shape[1]*z),round(glyphs.shape[0]*z)
+        mask = cv2.resize(glyphs,(w,h),interpolation=cv2.INTER_NEAREST)
+        ra.append((mask[:round(83*z)],mask,z))
+    return ra
+
+
+def _do_kenh(raw, mau, roi):
+    x0,y0,x1,y1 = roi
+    a = _muc_kenh(raw[y0:y1,x0:x1])
+    if not a.size:
+        return None
+    best = None
+    for heading,mask,z in mau:
+        hh,ww = heading.shape
+        if a.shape[0] < hh or a.shape[1] < ww:
+            continue
+        _,score,_,(x,y) = cv2.minMaxLoc(cv2.matchTemplate(a,heading,cv2.TM_CCOEFF_NORMED))
+        if best is None or score > best[0]:
+            best = (score,x+x0,y+y0,mask,z)
+    return best
+
+
+def _tim_kenh(raw, plate, mau, truoc):
+    h,w = raw.shape[:2]
+    best = None
+    if truoc is not None:
+        _,px,py,pm,pz = truoc
+        roi = (max(0,px-7),max(0,py-15),min(w,px+pm.shape[1]+7),min(h,py+round(83*pz)+15))
+        best = _do_kenh(raw,[s for s in mau if abs(s[2]-pz)<.055],roi)
+        if best is not None and best[0]>=.62:
+            return best
+    if plate is None:
+        roi = (465,790,w,h)
+    else:
+        left,_,bot = plate
+        roi = (max(0,left*2-32),max(0,bot*2-30),min(w,left*2+82),min(h,bot*2+234))
+    best = _do_kenh(raw,mau,roi)
+    return best if best is not None and best[0]>=.46 else None
+
+
+def _thay_kenh(fr, raw, best, ten_kenh):
+    _,x,y,mask,z = best
+    h,w = fr.shape[:2]
+    mh,mw = mask.shape
+    ox,oy = max(0,x-4),max(0,y-4)
+    ex,ey = min(w,x+mw+4),min(h,y+mh+4)
+    area = fr[oy:ey,ox:ex]
+    fitted = np.zeros(area.shape[:2],np.uint8)
+    fitted[y-oy:y-oy+min(mh,h-y),x-ox:x-ox+min(mw,w-x)] = mask[:h-y,:w-x]
+    core = _muc_kenh(raw[oy:ey,ox:ex])
+    reach = cv2.dilate(fitted,np.ones((9,9),np.uint8))
+    remove = cv2.dilate(fitted | (core & reach),np.ones((5,5),np.uint8))
+    area[:] = cv2.inpaint(area,remove,3,cv2.INPAINT_TELEA)
     if ten_kenh:
         ten = ten_kenh.upper()
         if not ten.startswith("SCIENCE OF "):
             ten = "SCIENCE OF " + ten
-        for k, ch in enumerate(ten[:26]):
+        chars = list(ten[:26])
+        step = min(12*z,(mh-10*z)/max(1,len(chars)-1))
+        center = x + mw*.46
+        for j,ch in enumerate(chars):
             if ch != " ":
-                put(fr,ch,xc,y0+4+k*min(5.7,101/max(1,len(ten)-1)),13,(181,218,243),0,width=3.4)
+                put(fr, ch, center/2, (y+5*z+j*step)/2, 13, (181,218,243), 0,
+                    width=3.4*z, height_limit=max(1, int(step)-2))
 
 
 # (mốc đầu, mốc sau, chữ VI, chiều rộng nét tại 720 px)
@@ -240,17 +297,28 @@ def dung(video, hinh, ctx, ten_kenh, follow):
     thong_ke = {"khung": 0, "khung_nhiet_ke": 0, "khung_follow": 0, "khung_qc": 0,
                 "kich_thuoc_chu_goc": CAPTION_GOC, "phong_to": [], "fps": 30, "rong": 720, "cao": 1280}
     clean = None
+    mau_kenh = None
+    truoc_kenh = None
+    thong_ke['khung_bam_ten_kenh'] = 0
     try:
+        nho_follow = {}
         for i, rgb in nen.DocKhung(video):
             ctx.kiem_huy()
             fr = cv2.cvtColor(rgb,cv2.COLOR_RGB2BGR)
             if clean is None:
                 clean = fr.copy()
+                mau_kenh = _mau_kenh(clean)
+            raw = fr.copy()
             cold = 549 <= i < 661
             plate = _muc_nhiet_ke(fr, cold)
             if plate is not None:
-                _nhiet_ke(fr,plate,cold,ten_kenh)
+                _nhiet_ke(fr,plate,cold)
                 thong_ke["khung_nhiet_ke"] += 1
+            if ten_kenh:
+                truoc_kenh = _tim_kenh(raw, plate, mau_kenh, truoc_kenh)
+                if truoc_kenh is not None:
+                    _thay_kenh(fr, raw, truoc_kenh, ten_kenh)
+                    thong_ke["khung_bam_ten_kenh"] += 1
 
             # Mask preparation runs on every frame, including fades and cuts.
             if 0 < i < 818:
@@ -285,24 +353,26 @@ def dung(video, hinh, ctx, ten_kenh, follow):
                 _,_,texts,widths = canh
                 lines = []
                 for j,(text,width) in enumerate(zip(texts,widths)):
-                    spans = ((text,cream,400),)
+                    spans = ((text,cream),)
                     if 437 <= i < 549 and j == 0:
-                        spans = (("30",yellow,570),(" TIẾNG GÁY ",cream,400),("+ 40",yellow,570))
+                        spans = (("30",yellow),(" TIẾNG GÁY ",cream),("+ 40",yellow))
+                    elif 115 <= i < 227 and j == 1:
+                        spans = ((text,yellow),)
                     elif i<115 and j==1:
-                        spans = (("ĐOÁN ",cream,400),("NHIỆT ĐỘ",yellow,570))
+                        spans = (("ĐOÁN ",cream),("NHIỆT ĐỘ",yellow))
                     height = 42 if i < 661 or j==0 else 28
                     lines.append((spans,height,width))
                 if 44 <= i < 115:
-                    lines.append(((("ĐẾM TRONG ",cream,370),("14",yellow,550),(" GIÂY",cream,370)),28,382))
+                    lines.append(((("ĐẾM TRONG ",cream),("14",yellow),(" GIÂY",cream)),28,382))
                 place_caption(fr,lines)
-            if follow and CTA[0] <= i < CTA[1]:
-                badge(fr,i/30)
+            rgb = cv2.cvtColor(fr, cv2.COLOR_BGR2RGB)
+            if follow and dung_chung.ve_follow(rgb, i, CTA, "vi", ten_kenh or "", nho_follow):
                 thong_ke["khung_follow"] += 1
             else:
                 # The end is reserved for the uninterrupted original loop.
                 if i >= CTA[1]:
                     assert not canh
-            tep.ghi(cv2.cvtColor(fr,cv2.COLOR_BGR2RGB))
+            tep.ghi(rgb)
             thong_ke["khung"] += 1
             thong_ke["khung_qc"] += 1
             if i % 30 == 0:
@@ -313,5 +383,7 @@ def dung(video, hinh, ctx, ten_kenh, follow):
     except BaseException:
         tep.huy()
         raise
+    thong_ke["khung_bam_follow"] = dung_chung.khung_bam_follow(CTA) if follow else None
+    thong_ke["fps"] = 30
     thong_ke["thoi_luong_ra"] = SO_KHUNG/30
     return thong_ke

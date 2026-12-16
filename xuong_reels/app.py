@@ -166,7 +166,7 @@ class App:
         self._nhom(o, "Tốc độ", {"1.0": "1×", "1.25": "1,25×"}, self.v_toc)
         self._nhom(o, "Âm thanh", {"nhac_moi": "Nhạc mới", "giu_goc": "Tiếng gốc"}, self.v_am)
         self._bat_tat(o, "Ngôn ngữ", [(n, n.upper(), v) for n, v in self.v_ng.items()])
-        self._bat_tat(o, "Thêm", [("bl", "Bình luận", self.v_bl), ("fl", "Follow", self.v_fl),
+        self._bat_tat(o, "Thêm", [("bl", "Bình luận", self.v_bl), ("fl", "Theo dõi pixel", self.v_fl),
                                   ("pt", "Phóng to", self.v_pt)])
 
         # ---- nút chính

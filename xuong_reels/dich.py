@@ -58,7 +58,7 @@ Trả lời bằng ĐÚNG MỘT khối ```json``` (không giải thích thêm), 
  "binh_luan": [{{"tu": 3.0, "den": 6.5, "en": "I used to do this too — big mistake.", "ja": "…", "ko": "…",
                 "th": "…", "vi": "Mình từng làm vậy — sai to luôn."}}],
  "giu_tieng_goc": [],
- "loi_binh_vi": [{{"tu": 6.4, "den": 10.1, "vi": "…"}}],
+ "loi_binh_vi": [{{"tu": 0, "den": 2.1, "vi": "…"}}],
  "dang_bai": {{"en": {{"tieu_de": "…", "mo_ta": "…", "hashtag": ["#…"]}}, "ja": {{}}, "ko": {{}}, "th": {{}}, "vi": {{}}}}}}
 ```
 Phải đủ {so_dong} dòng: {ds_id}.

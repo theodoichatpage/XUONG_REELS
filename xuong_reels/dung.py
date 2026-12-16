@@ -16,7 +16,7 @@ ZOOM_VAO = 0.35
 ZOOM_MIN, ZOOM_MAX = 1.12, 1.8
 BL_HIEN = 0.25
 FOLLOW_GIAY = 2.6
-FOLLOW_DUOI_SACH = 0.65
+FOLLOW_DUOI_SACH = 10
 
 
 def _em(x: float) -> float:
@@ -171,18 +171,45 @@ def ve_binh_luan(out, t, ke, ngon, ten_kenh, nho) -> bool:
     return False
 
 
-def ve_follow(out, con_lai: float, ngon, ten_kenh, nho) -> bool:
-    if not FOLLOW_DUOI_SACH < con_lai <= FOLLOW_DUOI_SACH + FOLLOW_GIAY:
+def khoang_follow(so_khung, fps):
+    ket = max(0, so_khung - FOLLOW_DUOI_SACH)
+    return max(0, ket - round(FOLLOW_GIAY * fps)), ket
+
+
+def khung_bam_follow(khoang):
+    dau, ket = khoang
+    if ket <= dau:
+        return None
+    return min(ket - 1, dau + (56 * (ket - dau) + 99) // 100)
+
+
+def ve_follow(out, i, khoang, ngon, ten_kenh, nho) -> bool:
+    dau, ket = khoang
+    if not dau <= i < ket:
         return False
     H, W = out.shape[:2]
-    if ("follow", ngon) not in nho:
-        nho[("follow", ngon)] = VC.the_follow(ngon, int(W * 0.86), ten_kenh)
-    the = nho[("follow", ngon)]
-    t = FOLLOW_DUOI_SACH + FOLLOW_GIAY - con_lai
-    a = min(_em(t / 0.3), _em((con_lai - FOLLOW_DUOI_SACH) / 0.2))
-    s = 0.85 + 0.15 * a + 0.04 * np.sin(min(1.0, t / 0.5) * np.pi)
-    the = cv2.resize(the, (max(2, int(the.shape[1] * s)), max(2, int(the.shape[0] * s))))
-    VC.dan(out, the, W / 2, 0.62 * H, a)
+    pha = (i - dau) / (ket - dau)
+    da_bam = i >= khung_bam_follow(khoang)
+    key = (ngon, ten_kenh, da_bam)
+    if key not in nho:
+        nho[key] = VC.the_follow(ngon, ten_kenh, da_bam)
+    nut = nho[key]
+    h, w = nut.shape[:2]
+    sprite = np.zeros((h + 13, w + 15, 4), np.uint8)
+    sprite[:h, :w] = nut
+    chuyen = np.clip((pha - 0.19) / 0.37, 0, 1)
+    x, y = round(w - 1 - 15 * chuyen), round(h - 1 - 12 * chuyen)
+    mui_ten = np.array([(0, 0), (0, 10), (3, 7), (6, 12), (8, 11), (5, 6), (10, 6)]) + (x, y)
+    cv2.fillPoly(sprite, [mui_ten], (255, 250, 228, 255))
+    cv2.polylines(sprite, [mui_ten], True, (21, 19, 31, 255))
+    if da_bam and (pha < 0.65 or i == khung_bam_follow(khoang)):
+        for dx, dy in ((-3, -3), (0, -4), (4, -2)):
+            cv2.line(sprite, (x + dx, y + dy), (x + 2*dx, y + 2*dy), (151, 232, 173, 255))
+    scale = max(1, round(W * 0.46 / w))
+    if W < sprite.shape[1]:
+        scale = W / sprite.shape[1]
+    sprite = cv2.resize(sprite, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
+    VC.dan(out, sprite, W * 0.45, H * 0.77)
     return True
 
 
@@ -216,8 +243,21 @@ def dung(v: Video, dong: list[dict], ban: dict, ra: dict, ctx: NguCanh, phong_ca
     ke_bl = ke_binh_luan(binh_luan or [], dong, k, H)
     dai = min(t_den, v.thoi_luong) if t_den else v.thoi_luong
     n_ra = max(1, int(dai / toc_do * fps))
+    khoang = (0, 0)
+    if follow:
+        # Format duration can include audio beyond the last decoded video frame.
+        ctx.tien_do(0, "Đếm khung hình để đặt nút Theo dõi")
+        so_khung = 0
+        for f, _ in DocKhung(v, rong=32):
+            if so_khung >= n_ra and (not giu_khung or t_den is not None):
+                break
+            if f >= int(round(so_khung * toc_do * v.fps / fps)):
+                so_khung += 1
+            if f % 30 == 0:
+                ctx.kiem_huy()
+        khoang = khoang_follow(so_khung, fps)
     tk = {"khung": 0, "dong_xoa": 0, "khung_zoom": 0, "khung_binh_luan": 0, "khung_follow": 0, "rong": W, "cao": H,
-          "fps": fps, "phong_to": ke_z, "binh_luan": ke_bl}
+          "fps": fps, "khung_bam_follow": khung_bam_follow(khoang), "phong_to": ke_z, "binh_luan": ke_bl}
     anh = {}            # (id dòng, ngôn ngữ, kích thước) → ảnh chữ
     tk["kich_thuoc_chu_goc"] = {}
     khung_dau = None
@@ -239,7 +279,7 @@ def dung(v: Video, dong: list[dict], ban: dict, ra: dict, ctx: NguCanh, phong_ca
                 khung_dau = mau_khung
             sai_khung_dau = float(np.abs(mau_khung - khung_dau).mean())
             da_roi_canh_dau |= sai_khung_dau > 5.0
-            if da_roi_canh_dau and j > n_ra / 2 and (n_ra - j) / fps <= FOLLOW_GIAY + FOLLOW_DUOI_SACH:
+            if da_roi_canh_dau and j > n_ra / 2 and (n_ra - j) / fps <= FOLLOW_GIAY + FOLLOW_DUOI_SACH / fps:
                 if not ve_lai and sai_khung_dau < 2.5:
                     ve_lai = True
                     tk["bat_dau_lap"] = j / fps
@@ -254,7 +294,6 @@ def dung(v: Video, dong: list[dict], ban: dict, ra: dict, ctx: NguCanh, phong_ca
             nen = loc(nen, phong_cach)
             z = zoom_luc(t, ke_z)
             tk["khung_zoom"] += int(z is not None and z[0] > 1.001)
-            con_lai = (n_ra - 1 - j) / fps
             for ng, g in ghi.items():
                 out = nen.copy()
                 for d, hop in hien:
@@ -279,7 +318,7 @@ def dung(v: Video, dong: list[dict], ban: dict, ra: dict, ctx: NguCanh, phong_ca
                     cx = (hop[0] + hop[2]) / 2 * k
                     VC.dan(out, im, cx, (hop[1] + hop[3]) / 2 * k)
                 out = ap_zoom(out, z, k)
-                if follow and not ve_lai and ve_follow(out, con_lai, ng, ten_kenh, nho):
+                if follow and ve_follow(out, j, khoang, ng, ten_kenh, nho):
                     tk["khung_follow"] += ng == next(iter(ghi))
                 elif ve_binh_luan(out, t, ke_bl, ng, ten_kenh, nho):
                     tk["khung_binh_luan"] += ng == next(iter(ghi))

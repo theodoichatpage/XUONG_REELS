@@ -93,8 +93,8 @@ def k_the():
     from . import ve_chu
     for ng in ("en", "vi", "ja", "ko", "th"):
         a = ve_chu.the_binh_luan("I tried this once and it really works, try it yourself!", ng, 970, "Pivolto")
-        b = ve_chu.the_follow(ng, 930, "Pivolto")
-        assert a.shape[2] == 4 and 100 < a.shape[0] < 400 and b.shape[0] > 100, ng
+        b = ve_chu.the_follow(ng, "Pivolto", False)
+        assert a.shape[2] == 4 and 100 < a.shape[0] < 400 and b.shape[0] > 33 and b.shape[2] == 4, ng
     return "đủ"
 
 
@@ -151,11 +151,14 @@ def k_khung_lap():
     from . import dung, mau_de
 
     fr = np.zeros((640, 360, 3), np.uint8)
-    assert dung.ve_follow(fr, 1.2, "vi", "Pivolto", {})
+    khoang = dung.khoang_follow(96, 30)
+    assert dung.ve_follow(fr, 85, khoang, "vi", "Pivolto", {})
     truoc = fr.copy()
-    assert not dung.ve_follow(fr, 0.63, "vi", "Pivolto", {})
+    for i in range(86, 96):
+        assert not dung.ve_follow(fr, i, khoang, "vi", "Pivolto", {})
     assert np.array_equal(fr, truoc)
-    assert mau_de.SO_KHUNG - mau_de.CTA[1] == 21
+    assert dung.khoang_follow(10, 30) == (0, 0)
+    assert mau_de.SO_KHUNG - mau_de.CTA[1] == 10
     canh = np.full((1280, 720, 3), (103, 88, 36), np.uint8)
     assert mau_de._muc_nhiet_ke(canh, False) is None
     assert dung.chu_dich({"id": "L1", "en": "55°F"}, "vi", {}, "") == "12,8°C"
@@ -218,9 +221,58 @@ def k_video(mp4: str):
     k()
 
 
+@muc("Giao diện web: 6 khung, phát video (Range), tải xuống, khung trống")
+def k_web():
+    import os
+    import urllib.request
+    from . import web
+    from .cong_viec import Viec
+
+    class CauGia:
+        def __init__(self, *a): pass
+        def bat_dau(self): pass
+        def ext_dang_ket_noi(self): return False
+    with thu_muc_tam() as td:
+        td = Path(td)
+        cu_env, cu_cau, cu_hop = os.environ.get("XUONG_DU_LIEU"), web.CauNoi, web._hop_thoai
+        os.environ["XUONG_DU_LIEU"] = str(td / "du_lieu")
+        web.CauNoi = CauGia
+        try:
+            mp4 = td / "a_EN.mp4"
+            mp4.write_bytes(bytes(range(256)) * 40)
+            v = Viec.tao(str(mp4), {"ngon_ngu": ["en", "vi"]})
+            v.dat(buoc="xong", video=str(mp4), tep={"en": str(mp4)})
+            (td / "du_lieu" / "giao_dien.json").write_text(json.dumps({"viec": v.ma}), encoding="utf-8")
+            sv, x = web.chay_may_chu(0)
+            goc = f"http://127.0.0.1:{sv.server_address[1]}"
+            trang = urllib.request.urlopen(goc + "/").read().decode("utf-8")
+            assert 'id="luoi"' in trang and "Arial" in urllib.request.urlopen(goc + "/app.css").read().decode()
+            tt = json.loads(urllib.request.urlopen(goc + "/api/trang_thai").read())
+            assert list(tt["khung"]) == ["goc", "en", "vi", "ko", "th", "ja"], tt["khung"].keys()
+            assert tt["khung"]["en"]["tt"] == "xong" and tt["khung"]["ja"]["tt"] == "trong"
+            assert tt["khung"]["vi"]["tt"] == "trong" and tt["chu_td"] == ""
+            rq = urllib.request.Request(goc + "/video/en", headers={"Range": "bytes=100-199"})
+            r = urllib.request.urlopen(rq)
+            assert r.status == 206 and r.read() == mp4.read_bytes()[100:200]
+            dich = td / "luu.mp4"
+            web._hop_thoai = lambda *a, **k: str(dich)
+            assert x.tai_xuong("en") == "" and dich.read_bytes() == mp4.read_bytes()
+            assert x.tai_xuong("ja") != ""          # khung trống: không có gì để tải
+            x.dang_chay = True
+            assert x.lam_lai("vi") != ""            # đang chạy: không chạy chồng
+            sv.shutdown()
+        finally:
+            web.CauNoi, web._hop_thoai = cu_cau, cu_hop
+            if cu_env is None:
+                os.environ.pop("XUONG_DU_LIEU", None)
+            else:
+                os.environ["XUONG_DU_LIEU"] = cu_env
+    return "đủ 6 khung, Range 206, tải xuống chép đúng"
+
+
 def chay(mp4: str | None = None) -> int:
     KQ.clear()
-    for f in (k_moi_truong, k_thai, k_loc, k_zoom, k_doc_tra_loi, k_the, k_nhac, k_nhac_khop_hinh, k_khung_lap, k_loi_binh_vi, k_ext):
+    for f in (k_moi_truong, k_thai, k_loc, k_zoom, k_doc_tra_loi, k_the, k_nhac, k_nhac_khop_hinh, k_khung_lap, k_loi_binh_vi, k_ext, k_web):
         f()
     if mp4:
         k_video(mp4)

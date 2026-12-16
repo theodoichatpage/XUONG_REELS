@@ -2,6 +2,7 @@
 thẻ bình luận góc nhìn cá nhân và thẻ kêu gọi follow kênh."""
 from __future__ import annotations
 
+import shutil
 import subprocess
 from functools import lru_cache
 from pathlib import Path
@@ -69,8 +70,9 @@ def _alpha_ffmpeg(s: str, ngon: str, co: int) -> np.ndarray:
     w, h = int(f.getlength(s)) + co, int(co * 1.7)
     with thu_muc_tam() as td:
         Path(td, "t.txt").write_text(s, encoding="utf-8")
-        duong = duong_font(FONT[ngon]).replace("\\", "/").replace(":", r"\:")
-        vf = (f"drawtext=fontfile='{duong}':textfile=t.txt:fontsize={co}:fontcolor=white:x={co // 3}:"
+        nguon_font = Path(duong_font(FONT[ngon]))
+        shutil.copyfile(nguon_font, Path(td, "f" + nguon_font.suffix))   # đường dẫn có dấu (Xưởng Reels) làm FFmpeg lỗi
+        vf = (f"drawtext=fontfile=f{nguon_font.suffix}:textfile=t.txt:fontsize={co}:fontcolor=white:x={co // 3}:"
               f"y={co // 3}:expansion=none")
         r = subprocess.run([tim_ffmpeg(), "-v", "error", "-f", "lavfi", "-i", f"color=black:s={w}x{h}", "-vf", vf,
                             "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
@@ -82,7 +84,7 @@ def _alpha_ffmpeg(s: str, ngon: str, co: int) -> np.ndarray:
 
 def alpha_dong(s: str, ngon: str, co: int) -> np.ndarray:
     """Ảnh alpha (uint8) một dòng chữ, cắt sát nét (chừa 2 điểm ảnh)."""
-    if ngon == "th":
+    if ngon in ("th", "_bynex_th", "_bynex_th_regular"):
         a = _alpha_ffmpeg(s, ngon, co)
     else:
         f = font(ngon, co)
@@ -203,25 +205,47 @@ def the_binh_luan(s: str, ngon: str, rong: int, ten_kenh: str) -> np.ndarray:
     return np.array(the)
 
 
-KEU_GOI = {"en": "Follow {k} for more!", "vi": "Theo dõi {k} để xem thêm nhé!", "ja": "{k}をフォローしてね！",
-           "ko": "{k} 팔로우하고 더 보기!", "th": "กดติดตาม {k} เพื่อดูคลิปใหม่!"}
-NUT_FOLLOW = {"en": "+ Follow", "vi": "+ Theo dõi", "ja": "+ フォロー", "ko": "+ 팔로우", "th": "+ ติดตาม"}
+FOLLOW_LABELS = {
+    "en": ("+ FOLLOW", "FOLLOWING"),
+    "vi": ("+ THEO DÕI", "ĐÃ THEO DÕI"),
+    "ja": ("+ フォロー", "フォロー中"),
+    "ko": ("+ 팔로우", "팔로우 중"),
+    "th": ("+ ติดตาม", "ติดตามแล้ว"),
+}
+FONT["_bynex"] = str(Path(__file__).with_name("font") / "XFVN-Bynex-Bold.ttf")
 
 
-def the_follow(ngon: str, rong: int, ten_kenh: str) -> np.ndarray:
-    k = rong / 930
-    a = alpha_dong(KEU_GOI.get(ngon, KEU_GOI["en"]).format(k=ten_kenh or "kênh"), ngon, int(64 * k))
-    if a.shape[1] > rong - int(60 * k):
-        a = cv2.resize(a, (rong - int(60 * k), max(1, int(a.shape[0] * (rong - 60 * k) / a.shape[1]))))
-    nut = alpha_dong(NUT_FOLLOW.get(ngon, NUT_FOLLOW["en"]), ngon, int(54 * k))
-    pad = int(28 * k)
-    w = min(rong, max(a.shape[1], nut.shape[1] + int(90 * k)) + 2 * pad)
-    nh = nut.shape[0] + int(22 * k)
-    h = 2 * pad + a.shape[0] + int(16 * k) + nh
-    the = _the_nen(w, h, k)
-    _dan_alpha(the, a, (w - a.shape[1]) // 2, pad)
-    nw = nut.shape[1] + int(70 * k)
-    nx, ny = (w - nw) // 2, pad + a.shape[0] + int(16 * k)
-    ImageDraw.Draw(the).rounded_rectangle([nx, ny, nx + nw, ny + nh], radius=nh // 2, fill=(255, 64, 96, 255))
-    _dan_alpha(the, nut, nx + (nw - nut.shape[1]) // 2, ny + (nh - nut.shape[0]) // 2)
+def _follow_alpha(text: str, ngon: str, co: int, rong: int, bold: bool = True) -> np.ndarray:
+    face = "_bynex" if bold else "_bynex_regular"
+    f = font(face, co)
+    missing = bytes(f.getmask("\U0010FFFD"))
+    if all(bytes(f.getmask(c)) != missing for c in set(text) - {" "}):
+        ngon = face.replace("_bynex", "_bynex_th", 1) if ngon == "th" else face
+    alpha = alpha_dong(text, ngon, co)
+    if alpha.shape[1] > rong:
+        cao = max(1, round(alpha.shape[0] * rong / alpha.shape[1]))
+        alpha = cv2.resize(alpha, (rong, cao), interpolation=cv2.INTER_AREA)
+    return np.where(alpha >= 96, 255, 0).astype(np.uint8)
+
+
+FONT["_bynex_regular"] = str(Path(__file__).with_name("font") / "XFVN-Bynex-Regular.ttf")
+FONT["_bynex_th"] = FONT["_bynex"]
+FONT["_bynex_th_regular"] = FONT["_bynex_regular"]
+
+
+def the_follow(ngon: str, ten_kenh: str, da_bam: bool) -> np.ndarray:
+    mau = (151, 232, 173) if da_bam else (253, 209, 64)
+    nhan = FOLLOW_LABELS.get(ngon, FOLLOW_LABELS["en"])[da_bam]
+    nut = _follow_alpha(nhan, ngon, 22, 143, bold=ngon != "vi")
+    ten = _follow_alpha(ten_kenh, ngon, 13, 143, bold=False) if ten_kenh else None
+    w, h = 168, 33 + (ten.shape[0] + 5 if ten is not None else 0)
+    the = Image.new("RGBA", (w, h))
+    ve = ImageDraw.Draw(the)
+    ve.polygon([(4, 0), (w-5, 0), (w-1, 4), (w-1, h-5), (w-5, h-1),
+                (4, h-1), (0, h-5), (0, 4)], fill=mau + (255,))
+    ve.polygon([(5, 2), (w-6, 2), (w-3, 5), (w-3, h-6), (w-6, h-3),
+                (5, h-3), (2, h-6), (2, 5)], fill=(21, 19, 31, 255))
+    _dan_alpha(the, nut, (w - nut.shape[1]) // 2, (33 - nut.shape[0]) // 2, mau)
+    if ten is not None:
+        _dan_alpha(the, ten, (w - ten.shape[1]) // 2, 33, (255, 246, 220))
     return np.array(the)

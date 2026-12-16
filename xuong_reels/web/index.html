@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Xưởng Reels</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
+    <symbol id="i-paste" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m10 12 5 3-5 3z"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m7 4 13 8-13 8z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-log" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
+  </defs>
+</svg>
+
+<header class="nav">
+  <img src="/logo.png" class="logo" alt="">
+  <span class="ten">Xưởng Reels</span>
+  <span class="phien-ban" id="phien-ban"></span>
+  <span class="ket-noi" id="ket-noi" title="Trạng thái kết nối ChatGPT">○ ChatGPT</span>
+</header>
+
+<main class="khung-chinh">
+  <aside class="trai">
+    <section class="nhom">
+      <h2>Video nguồn</h2>
+      <div class="hang-nhap">
+        <div class="o-nhap co-icon">
+          <svg class="ic"><use href="#i-link"/></svg>
+          <input id="nguon" type="text" placeholder="Link Facebook / TikTok / Douyin hoặc tệp video" spellcheck="false">
+          <button class="nut-xoa" id="xoa-nguon" title="Xóa"><svg class="ic"><use href="#i-x"/></svg></button>
+        </div>
+        <button class="nut vuong" id="dan" title="Dán link từ clipboard"><svg class="ic"><use href="#i-paste"/></svg></button>
+        <button class="nut vuong" id="chon-tep" title="Chọn tệp video trên máy"><svg class="ic"><use href="#i-file"/></svg></button>
+      </div>
+    </section>
+
+    <section class="nhom">
+      <h2>Thiết lập</h2>
+      <div class="hang"><label>Kênh</label><div class="o-nhap"><input id="kenh" type="text" spellcheck="false"></div></div>
+      <div class="hang"><label>Phong cách</label>
+        <div class="chon-mot" data-ten="phong_cach">
+          <button data-gt="goc">Gốc</button><button data-gt="pixel">Pixel</button><button data-gt="2d">2D</button>
+        </div></div>
+      <div class="hang"><label>Tốc độ</label>
+        <div class="chon-mot" data-ten="toc_do">
+          <button data-gt="1">1×</button><button data-gt="1.25">1,25×</button>
+        </div></div>
+      <div class="hang"><label>Âm thanh</label>
+        <div class="chon-mot" data-ten="am_thanh">
+          <button data-gt="nhac_moi">Nhạc mới</button><button data-gt="giu_goc">Tiếng gốc</button>
+        </div></div>
+      <div class="hang"><label>Bổ sung</label>
+        <div class="bat-tat">
+          <button data-ten="binh_luan">Bình luận</button><button data-ten="follow">Follow</button><button data-ten="phong_to">Phóng to</button>
+        </div></div>
+    </section>
+
+    <section class="nhom">
+      <h2>Ngôn ngữ sản xuất</h2>
+      <div class="ngon-ngu" id="ngon-ngu">
+        <button data-ngon="en"><b>EN</b> Tiếng Anh</button>
+        <button data-ngon="vi"><b>VI</b> Tiếng Việt</button>
+        <button data-ngon="ko"><b>KO</b> Tiếng Hàn</button>
+        <button data-ngon="th"><b>TH</b> Tiếng Thái</button>
+        <button data-ngon="ja"><b>JA</b> Tiếng Nhật</button>
+      </div>
+    </section>
+
+    <section class="nhom dieu-khien">
+      <div class="hang-nut">
+        <button class="nut chinh" id="san-xuat"><svg class="ic"><use href="#i-play"/></svg><span>Sản xuất</span></button>
+        <button class="nut" id="huy"><svg class="ic"><use href="#i-stop"/></svg><span>Hủy</span></button>
+      </div>
+      <div class="hang-nut">
+        <button class="nut" id="thu-muc"><svg class="ic"><use href="#i-folder"/></svg><span>Thư mục</span></button>
+        <button class="nut" id="nut-nhat-ky"><svg class="ic"><use href="#i-log"/></svg><span>Nhật ký</span></button>
+      </div>
+      <div class="hang-nut an" id="tay">
+        <button class="nut vien-xanh" id="chep-cau-lenh"><svg class="ic"><use href="#i-copy"/></svg><span>Chép câu lệnh</span></button>
+        <button class="nut vien-xanh" id="dan-tra-loi"><svg class="ic"><use href="#i-paste"/></svg><span>Dán trả lời</span></button>
+      </div>
+      <div class="tien-do an" id="tien-do"><div class="thanh"><i id="thanh"></i></div><div class="chu-td" id="chu-td"></div></div>
+      <div class="bao" id="bao"></div>
+    </section>
+  </aside>
+
+  <section class="phai" id="phai">
+    <div class="luoi" id="luoi"></div>
+    <div class="nhat-ky an" id="nhat-ky"><div class="dau-nk"><span>Nhật ký</span><button class="nut-xoa" id="dong-nk" title="Đóng"><svg class="ic"><use href="#i-x"/></svg></button></div><pre id="nk"></pre></div>
+  </section>
+</main>
+
+<div class="hop-thoai an" id="hop-tra-loi">
+  <div class="hop">
+    <div class="dau-nk"><span>Dán trả lời ChatGPT</span></div>
+    <textarea id="o-tra-loi" spellcheck="false"></textarea>
+    <div class="hang-nut"><button class="nut chinh" id="gui-tra-loi"><span>Dùng trả lời này</span></button><button class="nut" id="dong-tra-loi"><span>Đóng</span></button></div>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>

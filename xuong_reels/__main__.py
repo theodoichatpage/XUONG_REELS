@@ -27,8 +27,12 @@ def main(argv: list[str]) -> int:
         print("canh_bao:", v.nhan_tra_loi(Path(argv[2]).read_text(encoding="utf-8")))
         print("XONG", v.xuat(NguCanh()))
         return 0
-    from .app import main as gui
-    gui()
+    if argv and argv[0] == "--tk":
+        from .app import main as gui
+        gui()
+        return 0
+    from .web import main as web
+    web(mo_cua_so="--khong-mo" not in argv)
     return 0
 
 

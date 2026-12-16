@@ -28,6 +28,7 @@ def main() -> int:
             "--add-data", f"{GOC / 'xuong_reels' / 'logo.png'};xuong_reels",
             "--add-data", f"{GOC / 'xuong_reels' / 'xuong_reels.ico'};xuong_reels",
             "--add-data", f"{GOC / 'xuong_reels' / 'font'};xuong_reels/font",
+            "--add-data", f"{GOC / 'xuong_reels' / 'web'};xuong_reels/web",
             "--add-data", f"{GOC / 'xuong_reels' / 'skills'};xuong_reels/skills",
             "--collect-all", "rapidocr_onnxruntime", "--collect-submodules", "yt_dlp",
             "--distpath", str(dist), "--workpath", str(tam / "work"), "--specpath", str(tam),
