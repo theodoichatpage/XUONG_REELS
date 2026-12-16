@@ -160,7 +160,24 @@ def k_khung_lap():
     assert mau_de._muc_nhiet_ke(canh, False) is None
     assert dung.chu_dich({"id": "L1", "en": "55°F"}, "vi", {}, "") == "12,8°C"
     assert dung.chu_dich({"id": "L1", "en": "55°F"}, "en", {}, "") == "55°F"
+    cong_thuc = "30 tiếng gáy + 40 = 70 °F ≈ 21 °C"
+    assert dung.chu_dich({"id": "L1", "en": "30 CHIRPS + 40 = 70°F"}, "vi",
+                         {"L1": {"vi": cong_thuc}}, "") == cong_thuc
     return "CTA biến mất trước điểm lặp; không vẽ nhãn khi mất vùng bám"
+
+
+@muc("Lời bình VI đổi mốc và chừa tiếng gốc cùng điểm lặp")
+def k_loi_binh_vi():
+    from .loi_binh import moc_doc
+
+    kq = {"loi_binh_vi": [{"tu": 1, "den": 4, "vi": "Chồng đoạn đếm."},
+                          {"tu": 10, "den": 14, "vi": "Bạn thử đếm nhé."},
+                          {"tu": 20, "den": 23, "vi": "Sát vòng lặp."}],
+          "giu_tieng_goc": [{"tu": 0, "den": 8}]}
+    doan, bao_ve = moc_doc(kq, 1.25, 19, 16.2)
+    assert doan == [{"tu": 8.0, "den": 11.2, "vi": "Bạn thử đếm nhé."}]
+    assert (0, 6.4) in bao_ve and (16.2, 19) in bao_ve
+    return "khớp mốc video đã tua"
 
 
 @muc("Extension đi kèm có phiên bản + tự cập nhật")
@@ -203,7 +220,7 @@ def k_video(mp4: str):
 
 def chay(mp4: str | None = None) -> int:
     KQ.clear()
-    for f in (k_moi_truong, k_thai, k_loc, k_zoom, k_doc_tra_loi, k_the, k_nhac, k_nhac_khop_hinh, k_khung_lap, k_ext):
+    for f in (k_moi_truong, k_thai, k_loc, k_zoom, k_doc_tra_loi, k_the, k_nhac, k_nhac_khop_hinh, k_khung_lap, k_loi_binh_vi, k_ext):
         f()
     if mp4:
         k_video(mp4)

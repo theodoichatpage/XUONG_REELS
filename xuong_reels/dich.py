@@ -26,7 +26,9 @@ Việc cần làm:
    - "en": sửa chữ tiếng Anh cho đúng như trong ảnh (giữ chữ HOA/thường như gốc).
    - "ja", "ko", "th", "vi": dịch tự nhiên, văn phong Reels ngắn gọn, cùng giọng điệu; độ dài ≤ ~1,3 lần bản tiếng Anh;
      giữ mọi con số bằng chữ số 0–9. Đọc các dòng hiện cùng lúc như một câu rồi chia lại cho đúng từng dòng.
-     Đổi độ F sang độ C cho VI và đổi cả công thức liên quan; EN/JA/KO/TH dùng độ F. Giữ các mốc thời lượng thật
+     Với nhiệt độ độc lập, VI dùng °C, EN/JA/KO/TH dùng °F. Nếu hình đang minh họa cách tính bằng °F, giữ phép tính,
+     các số và °F ở các bước gốc. Ở bản VI, thêm kết quả gần đúng bằng °C sau kết quả gốc khi chỗ trên hình cho phép.
+     Không biến đổi công thức thành biểu thức khác. Giữ các mốc thời lượng thật
      của thao tác đếm và đo. Cân độ dài theo bề rộng hộp chữ đã đo, ưu tiên làm nổi đúng cụm nhấn trong ảnh gốc.
    - "ten_kenh": true nếu dòng là tên kênh / @tài khoản / logo chữ của video gốc (sẽ thay bằng tên kênh của mình).
    - "bo": true nếu máy đọc nhầm thứ KHÔNG phải chữ (hoa văn, hình vẽ) hoặc chữ là một phần hình không nên đổi
@@ -38,8 +40,14 @@ Việc cần làm:
    mẹo thêm, cảm nghĩ, câu hỏi gợi người xem trả lời) — KHÔNG lặp lại chữ đã có trên video. "tu"/"den" = giây hiện
    (mỗi câu 2,5–5 giây, không chồng nhau, rải đều cả video, không đặt trong 3 giây cuối), mỗi câu ≤ 70 ký tự tiếng Anh,
    đủ "en", "ja", "ko", "th", "vi".
-4. "dang_bai": cho mỗi thứ tiếng en, ja, ko, th, vi: "tieu_de" (≤ 80 ký tự), "mo_ta" (2–3 câu, có góc nhìn cá nhân
+4. Viết lời bình đọc bằng tiếng Việt và đánh dấu khoảng bảo vệ âm thanh nguồn. Áp dụng skill bên dưới.
+   - Chọn mốc theo clip hiện tại; mốc trong JSON mẫu chỉ minh họa cấu trúc.
+   - "giu_tieng_goc": danh sách các đoạn cần tránh lời đọc, mỗi mục có "tu", "den".
+   - "loi_binh_vi": tối đa ba đoạn có "tu", "den", "vi". Mỗi câu phải đọc vừa khoảng đã chọn.
+5. "dang_bai": cho mỗi thứ tiếng en, ja, ko, th, vi: "tieu_de" (≤ 80 ký tự), "mo_ta" (2–3 câu, có góc nhìn cá nhân
    và câu kêu gọi theo dõi kênh {ten_kenh}), "hashtag" (5–8 thẻ).
+
+{skill_loi_binh}
 
 Trả lời bằng ĐÚNG MỘT khối ```json``` (không giải thích thêm), theo mẫu:
 ```json
@@ -49,6 +57,8 @@ Trả lời bằng ĐÚNG MỘT khối ```json``` (không giải thích thêm), 
  "phong_to": [{{"tu": 9.0, "den": 12.5, "vung": [150, 600, 600, 1000], "ly_do": "vết thương"}}],
  "binh_luan": [{{"tu": 3.0, "den": 6.5, "en": "I used to do this too — big mistake.", "ja": "…", "ko": "…",
                 "th": "…", "vi": "Mình từng làm vậy — sai to luôn."}}],
+ "giu_tieng_goc": [],
+ "loi_binh_vi": [{{"tu": 6.4, "den": 10.1, "vi": "…"}}],
  "dang_bai": {{"en": {{"tieu_de": "…", "mo_ta": "…", "hashtag": ["#…"]}}, "ja": {{}}, "ko": {{}}, "th": {{}}, "vi": {{}}}}}}
 ```
 Phải đủ {so_dong} dòng: {ds_id}.
@@ -99,10 +109,15 @@ def anh_canh(v: Video, ra: Path) -> list[float]:
     return giay
 
 
+def skill_loi_binh() -> str:
+    path = Path(__file__).with_name("skills") / "loi-binh-tinh-huong" / "SKILL.md"
+    return path.read_text(encoding="utf-8").split("---", 2)[-1].strip()
+
+
 def cau_lenh(ma: str, dong: list[dict], v: Video, anh_dong: list[Path], anh_c: Path, ten_kenh: str) -> str:
     bang = "\n".join(json.dumps({"id": d["id"], "en": d["en"], "tu": d["tu"], "den": d["den"], "hop": d["hop"]},
                                 ensure_ascii=False) for d in dong)
-    return CAU_LENH.format(ma=ma, anh_dong=", ".join(p.name for p in anh_dong) or "(không có)", anh_canh=anh_c.name,
+    return CAU_LENH.format(ma=ma, skill_loi_binh=skill_loi_binh(), anh_dong=", ".join(p.name for p in anh_dong) or "(không có)", anh_canh=anh_c.name,
                            so_khung=SO_KHUNG_CANH, rong=v.rong, cao=v.cao, ten_kenh=ten_kenh or "của mình",
                            dinh_dang=DINH_DANG, so_dong=len(dong), ds_id=", ".join(d["id"] for d in dong) or "(không)",
                            bang=bang or "(video không có chữ)")
@@ -174,8 +189,35 @@ def doc_tra_loi(chu_hay_dict, dong: list[dict], thoi_luong: float) -> tuple[dict
             r["tu"] = bl[-1]["den"] + 0.2
         if r["den"] - r["tu"] >= 1.5:
             bl.append(r)
+    def khoang(muc, co_chu=False):
+        ra = []
+        if not isinstance(muc, list):
+            return ra
+        for item in muc:
+            try:
+                a, b = float(item["tu"]), float(item["den"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not np.isfinite([a, b]).all() or not 0 <= a < b <= thoi_luong:
+                continue
+            e = {"tu": a, "den": b}
+            if co_chu:
+                chu = str(item.get("vi") or "").strip()
+                if not chu or b > thoi_luong - .7 or b - a < 1.0:
+                    continue
+                e["vi"] = chu
+            ra.append(e)
+        return sorted(ra, key=lambda item: item["tu"])
+
+    giu_tieng_goc = khoang(d.get("giu_tieng_goc"))
+    loi_binh_vi = []
+    for item in khoang(d.get("loi_binh_vi"), co_chu=True):
+        if any(item["tu"] < h["den"] and h["tu"] < item["den"] for h in giu_tieng_goc + loi_binh_vi):
+            loi.append("Bỏ lời bình VI chồng đoạn tiếng gốc hoặc lời bình khác.")
+            continue
+        loi_binh_vi.append(item)
     db = d.get("dang_bai") if isinstance(d.get("dang_bai"), dict) else {}
-    return {"ban": ban, "ten_kenh": kenh, "bo": bo, "phong_to": pt[:4], "binh_luan": bl[:6], "dang_bai": db}, loi
+    return {"ban": ban, "ten_kenh": kenh, "bo": bo, "phong_to": pt[:4], "binh_luan": bl[:6], "dang_bai": db, "loi_binh_vi": loi_binh_vi[:3], "giu_tieng_goc": giu_tieng_goc}, loi
 
 
 def van_ban_dang_bai(db: dict, ngon_ngu: list[str]) -> str:

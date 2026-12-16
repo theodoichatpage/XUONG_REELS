@@ -191,7 +191,10 @@ def chu_dich(d: dict, ngon: str, ban: dict, ten_kenh: str) -> str:
     if d.get("ten_kenh") and ten_kenh:
         return ("@" if d["en"].strip().startswith("@") else "") + ten_kenh.upper().replace(" ", "")
     chu = str((ban.get(d["id"]) or {}).get(ngon) or d["en"])
-    if ngon == "vi":
+    if "\n" in chu and (d["hop"][3] - d["hop"][1]) < 1.8 * max(1, d.get("cao_chu") or 1) / 0.72:
+        chu = chu.split("\n")[0].strip()      # hộp gốc chỉ một dòng: dòng thêm (vd "≈ 21°C") là chữ khác, không vẽ ở đây
+    # Độ F trong công thức vẫn là đơn vị của phép tính. Chỉ đổi nhãn nhiệt độ độc lập.
+    if ngon == "vi" and re.fullmatch(r"\s*[+-]?\d+(?:[.,]\d+)?\s*°\s*F\s*", chu, re.IGNORECASE):
         def doi_nhiet_do(m):
             c = (float(m[1].replace(",", ".")) - 32) * 5 / 9
             return f"{c:.1f}".removesuffix(".0").replace(".", ",") + "°C"
@@ -205,9 +208,10 @@ def dung(v: Video, dong: list[dict], ban: dict, ra: dict, ctx: NguCanh, phong_ca
     """ra = {ngôn ngữ: đường dẫn MP4 hình (chưa tiếng)}. Trả thống kê."""
     VC.dat_font_pixel(phong_cach == "pixel")
     ngan = min(v.rong, v.cao)
-    k = 1080 / ngan
-    W, H = int(round(v.rong * k)) // 2 * 2, int(round(v.cao * k)) // 2 * 2
-    fps = min(30.0, v.fps)
+    giu_khung = phong_cach == "goc" and toc_do == 1
+    k = 1 if phong_cach == "goc" else 1080 / ngan
+    W, H = (v.rong, v.cao) if k == 1 else (int(round(v.rong*k))//2*2, int(round(v.cao*k))//2*2)
+    fps = v.fps if giu_khung else min(30.0, v.fps)
     ke_z = ke_phong_to(phong_to or [], dong, v)
     ke_bl = ke_binh_luan(binh_luan or [], dong, k, H)
     dai = min(t_den, v.thoi_luong) if t_den else v.thoi_luong
@@ -224,7 +228,7 @@ def dung(v: Video, dong: list[dict], ban: dict, ra: dict, ctx: NguCanh, phong_ca
     try:
         j = 0
         for f, fr0 in DocKhung(v):
-            if j >= n_ra:
+            if j >= n_ra and (not giu_khung or t_den is not None):
                 break
             t = f / v.fps
             if f < int(round(j * toc_do * v.fps / fps)):
@@ -236,7 +240,9 @@ def dung(v: Video, dong: list[dict], ban: dict, ra: dict, ctx: NguCanh, phong_ca
             sai_khung_dau = float(np.abs(mau_khung - khung_dau).mean())
             da_roi_canh_dau |= sai_khung_dau > 5.0
             if da_roi_canh_dau and j > n_ra / 2 and (n_ra - j) / fps <= FOLLOW_GIAY + FOLLOW_DUOI_SACH:
-                ve_lai |= sai_khung_dau < 2.5
+                if not ve_lai and sai_khung_dau < 2.5:
+                    ve_lai = True
+                    tk["bat_dau_lap"] = j / fps
             fr = fr0.copy()
             hien = []
             for d in dong:
@@ -244,7 +250,7 @@ def dung(v: Video, dong: list[dict], ban: dict, ra: dict, ctx: NguCanh, phong_ca
                 if hop is not None and xoa_dong(fr, d, hop):
                     hien.append((d, hop))
                     tk["dong_xoa"] += 1
-            nen = cv2.resize(fr, (W, H), interpolation=cv2.INTER_CUBIC if k > 1 else cv2.INTER_AREA)
+            nen = fr if k == 1 else cv2.resize(fr, (W, H), interpolation=cv2.INTER_CUBIC if k > 1 else cv2.INTER_AREA)
             nen = loc(nen, phong_cach)
             z = zoom_luc(t, ke_z)
             tk["khung_zoom"] += int(z is not None and z[0] > 1.001)
@@ -258,11 +264,17 @@ def dung(v: Video, dong: list[dict], ban: dict, ra: dict, ctx: NguCanh, phong_ca
                     cao_net = max(8, round(d["cao_chu"] * bh / bh_goc))
                     key = (d["id"], ng, round(bw / 4), cao_net)
                     if key not in anh:
-                        rong_max = int(min(W * 0.94, max(bw * 1.35, bw + 0.18 * W)))
+                        rong_max = max(8, round(bw)) if giu_khung else int(min(W * 0.94, max(bw * 1.35, bw + 0.18 * W)))
                         mau_v = d["mau_nen"]
                         anh[key] = VC.anh_chu(chu_dich(d, ng, ban, ten_kenh), ng, cao_net,
                                               d["mau_chu"], mau_v, rong_max, vien=max(1, int(2 * k)))
                     im = anh[key]
+                    if giu_khung:
+                        scale = min(1, (bw+4)/im.shape[1], (bh+4)/im.shape[0])
+                        if scale < 1:
+                            im = cv2.resize(im, (max(1,round(im.shape[1]*scale)),
+                                                max(1,round(im.shape[0]*scale))), interpolation=cv2.INTER_AREA)
+                            anh[key] = im
                     tk["kich_thuoc_chu_goc"].setdefault(d["id"], [round(bw), round(bh)])
                     cx = (hop[0] + hop[2]) / 2 * k
                     VC.dan(out, im, cx, (hop[1] + hop[3]) / 2 * k)

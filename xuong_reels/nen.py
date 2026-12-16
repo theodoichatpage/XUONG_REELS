@@ -214,7 +214,7 @@ class GhiVideo:
         self.p = subprocess.Popen(
             [tim_ffmpeg(), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{rong}x{cao}",
              "-r", f"{fps:g}", "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", str(crf),
-             "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(self.ra)],
+             "-pix_fmt", "yuv444p" if rong % 2 or cao % 2 else "yuv420p", "-movflags", "+faststart", str(self.ra)],
             stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=KHONG_CUA_SO)
         self.loi = b""
         self._t = threading.Thread(target=self._doc_loi, daemon=True)

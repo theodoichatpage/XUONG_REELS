@@ -28,6 +28,7 @@ def main() -> int:
             "--add-data", f"{GOC / 'xuong_reels' / 'logo.png'};xuong_reels",
             "--add-data", f"{GOC / 'xuong_reels' / 'xuong_reels.ico'};xuong_reels",
             "--add-data", f"{GOC / 'xuong_reels' / 'font'};xuong_reels/font",
+            "--add-data", f"{GOC / 'xuong_reels' / 'skills'};xuong_reels/skills",
             "--collect-all", "rapidocr_onnxruntime", "--collect-submodules", "yt_dlp",
             "--distpath", str(dist), "--workpath", str(tam / "work"), "--specpath", str(tam),
             str(GOC / "Xuong Reels.pyw")]
@@ -36,6 +37,9 @@ def main() -> int:
         return r.returncode
     ra = dist / TEN
     shutil.copytree(GOC / "extension", ra / "extension", dirs_exist_ok=True)
+    from xuong_reels.loi_binh import PYTHON_FILE
+    if (GOC / PYTHON_FILE).is_file():
+        shutil.copy2(GOC / PYTHON_FILE, ra / PYTHON_FILE)
     if a.ffmpeg:
         f = Path(a.ffmpeg)
         (ra / "ffmpeg").mkdir(exist_ok=True)

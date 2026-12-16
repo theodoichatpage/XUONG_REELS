@@ -17,7 +17,10 @@ The original picture is kept. Xưởng only:
 
 Each export goes into a new folder (`<name>_01`, `_02`, …), so earlier exports are never overwritten.
 
-## The ChatGPT extension (install once)
+## ChatGPT through Codex (the default)
+If Codex CLI is installed and signed in with your ChatGPT account (`npm install -g @openai/codex`, then `codex login`), Xưởng sends the prompt and frames straight to `codex exec`. ChatGPT looks at the video, reads the text, translates it, picks the parts to zoom in on and writes the commentary. There is no paid API, and you don't need a chatgpt.com tab or the extension. The top bar shows **● Codex** when this is working.
+
+## The ChatGPT extension (backup, install once)
 1. Chrome → `chrome://extensions` → turn on Developer mode → **Load unpacked** → pick the folder `%USERPROFILE%\Xuong Reels - extension`. Clicking the "ChatGPT" label in Xưởng opens this folder.
 2. Keep a chatgpt.com tab open, signed in.
 

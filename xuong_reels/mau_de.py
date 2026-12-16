@@ -31,8 +31,11 @@ def khop(video):
 
 @lru_cache(maxsize=256)
 def glyph(s,size,color,edge,target_width):
-    f=ImageFont.truetype(str(font),size)
-    f.set_variation_by_axes([520 if size>=70 else 400, 100, 0, 0, 0])
+    if size >= 70:
+        f = ImageFont.truetype("C:/Windows/Fonts/seguisb.ttf", size)
+    else:
+        f = ImageFont.truetype(str(font), size)
+        f.set_variation_by_axes([400, 100, 0, 0, 0])
     x,y,r,b=f.getbbox(s)
     im=Image.new("L",(r-x+8,b-y+8))
     ImageDraw.Draw(im).text((4-x,4-y),s,font=f,fill=255)
@@ -43,9 +46,12 @@ def glyph(s,size,color,edge,target_width):
     mask=cv2.dilate(mask,np.ones((weight,weight),np.uint8))
     xx,yy,w,h=cv2.boundingRect(mask)
     mask=mask[yy:yy+h,xx:xx+w]
-    width=round(target_width*2) if target_width else round(w*1.12)
-    height=79 if size>=100 else (10 if size==24 else h)
-    mask=cv2.resize(mask,(width,height),interpolation=cv2.INTER_NEAREST)
+    height = 84 if size >= 100 else (28 if size >= 70 else (10 if size == 24 else h))
+    if size >= 70:
+        width = min(round(w * height / h), round(target_width*2) if target_width else 615)
+    else:
+        width = round(target_width*2) if target_width else w
+    mask=cv2.resize(mask,(width,height),interpolation=cv2.INTER_AREA if size>=70 else cv2.INTER_NEAREST)
     p=edge+2
     mask=np.pad(mask,p)
     rim=cv2.dilate(mask,np.ones((2*edge+1,2*edge+1),np.uint8))
@@ -68,8 +74,8 @@ def caption_lines(lines):
     for spans,height,target_width in lines:
         faces=[]
         for part,color,weight in spans:
-            f=ImageFont.truetype(str(font),40)
-            f.set_variation_by_axes([weight,100,0,0,0])
+            name = "seguisb.ttf" if weight >= 500 else "segoeui.ttf"
+            f = ImageFont.truetype(f"C:/Windows/Fonts/{name}", 56)
             faces.append((part,color,f))
         top=min(f.getbbox(part)[1] for part,_,f in faces)
         bot=max(f.getbbox(part)[3] for part,_,f in faces)
@@ -85,10 +91,11 @@ def caption_lines(lines):
         x,y,w,h=cv2.boundingRect(mask)
         src=src[y:y+h,x:x+w].copy()
         src[:,:,3]=mask[y:y+h,x:x+w]
-        w=min(615,target_width or round(w*height/h*1.12))
-        src=cv2.resize(src,(w,height),interpolation=cv2.INTER_NEAREST)
+        scale = min(height / h, (target_width or 615) / w)
+        w, height = round(w * scale), round(h * scale)
+        src = cv2.resize(src, (w,height), interpolation=cv2.INTER_AREA)
         src=np.pad(src,((3,3),(3,3),(0,0)))
-        rim=cv2.dilate(src[:,:,3],np.ones((5,5),np.uint8))
+        rim=cv2.dilate(src[:,:,3],np.ones((3,3),np.uint8))
         src[:,:,:3][src[:,:,3]==0]=black
         src[:,:,3]=rim
         layers.append(src)
@@ -216,10 +223,10 @@ def _nhiet_ke(fr, plate, cold, ten_kenh):
 CANH = (
     (3,115,("NGHE TIẾNG DẾ","ĐOÁN NHIỆT ĐỘ"),(428,536)),
     (115,227,("DẾ GÁY BẰNG","ĐÔI CÁNH"),(494,341)),
-    (241,339,("MỐC GỐC ≈ 4,4°C","MỖI TIẾNG THÊM ≈ 0,56°C"),(482,427)),
+    (241,339,("BẮT ĐẦU TỪ 40 °F","MỖI TIẾNG GÁY +1 °F"),(482,427)),
     (339,423,("ĐẾM TIẾP…",),(500,)),
     (423,437,("DỪNG!",),(208,)),
-    (437,549,("(30 + 8) × 5/9",),(500,)),
+    (437,549,("30 TIẾNG GÁY + 40",),(500,)),
     (549,605,("ĐÊM LẠNH","SỐ TIẾNG GÁY GIẢM MỘT NỬA"),(386,534)),
     (605,661,("DẾ LÀ ĐỘNG VẬT BIẾN NHIỆT","TRỜI LẠNH, CƠ CO CHẬM"),(422,501)),
     (661,717,("ĐÊM ẤM","CƠ CO NHANH, DẾ GÁY DỒN"),(386,550)),
@@ -266,8 +273,12 @@ def dung(video, hinh, ctx, ten_kenh, follow):
                     color = np.median(fr[312:324,135:595],axis=0).astype(np.uint8)
                     patch[:] = color[None,:,:]
                 if 437 <= i < 717:
-                    s = "≈ 21,1°C" if i<549 else "12,8°C" if cold else "21,1°C"
-                    put(fr,s,180,189,106,(252,214,145) if cold else yellow,4,width=215 if i<549 else 151)
+                    if i < 549:
+                        put(fr,"= 70 °F",180,188,106,yellow,2,width=215)
+                        put(fr,"≈ 21 °C",180,224,80,cream,1,width=106)
+                    else:
+                        s = "12,8 °C" if cold else "21,1 °C"
+                        put(fr,s,180,189,106,(252,214,145) if cold else yellow,2,width=158)
 
             canh = next((c for c in CANH if c[0] <= i < c[1]),None)
             if canh:
@@ -275,7 +286,9 @@ def dung(video, hinh, ctx, ten_kenh, follow):
                 lines = []
                 for j,(text,width) in enumerate(zip(texts,widths)):
                     spans = ((text,cream,400),)
-                    if i<115 and j==1:
+                    if 437 <= i < 549 and j == 0:
+                        spans = (("30",yellow,570),(" TIẾNG GÁY ",cream,400),("+ 40",yellow,570))
+                    elif i<115 and j==1:
                         spans = (("ĐOÁN ",cream,400),("NHIỆT ĐỘ",yellow,570))
                     height = 42 if i < 661 or j==0 else 28
                     lines.append((spans,height,width))

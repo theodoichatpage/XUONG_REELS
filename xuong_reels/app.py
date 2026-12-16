@@ -13,8 +13,9 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 from . import PHIEN_BAN, TEN_UNG_DUNG, extension
+from . import codex
 from .cau_noi import CauNoi
-from .cong_viec import MAC_DINH, Viec
+from .cong_viec import GIU_KHUNG_MAC_DINH, MAC_DINH, Viec
 from .theme import CHU, MAU
 from .widgets import Nut, ONhap, khung_vien, nhan
 from .nen import (NGON_NGU, PHONG_CACH, DaHuy, LoiNguoiDung, NguCanh, doc_json, ghi_json, thu_muc_du_lieu,
@@ -47,8 +48,13 @@ class App:
         self.dang_chay = False
         self.viec_hien: Viec | None = None
         self.cho_tra_loi: dict[str, tuple[threading.Event, list]] = {}
-        self.cai_dat = {**MAC_DINH, **(doc_json(thu_muc_du_lieu() / "cai_dat.json", {}) or {})}
+        da_luu = doc_json(thu_muc_du_lieu() / "cai_dat.json", {}) or {}
+        self.cai_dat = {**MAC_DINH, **da_luu}
+        if not da_luu.get("mac_dinh_giu_khung_v1"):
+            self.cai_dat.update(GIU_KHUNG_MAC_DINH)
         self._giao_dien()
+        self.co_codex = False
+        threading.Thread(target=self._kiem_codex, daemon=True).start()
         self.cau = CauNoi(self._tra_loi_tu_ext, lambda s: self.q.put(("log", s)))
         self.cau.bat_dau()
         try:
@@ -166,7 +172,7 @@ class App:
         # ---- nút chính
         h = tk.Frame(f, bg=MAU["nen"])
         h.pack(fill="x", pady=(14, 6))
-        self.b_chay = Nut(h, "Bắt đầu", self._bat_dau, kieu="chinh", padx=28)
+        self.b_chay = Nut(h, "Xuất", self._bat_dau, kieu="chinh", padx=28)
         self.b_chay.pack(side="left")
         Nut(h, "Hủy", self._huy, kieu="vien_xam").pack(side="left", padx=6)
         Nut(h, "Thư mục", lambda: mo(self.v_ra.get()), kieu="vien_xam").pack(side="left")
@@ -228,9 +234,15 @@ class App:
             pass
         self.root.after(150, self._xu_ly_q)
 
+    def _kiem_codex(self):
+        self.co_codex = codex.da_dang_nhap()
+        self.q.put(("log", "Codex (ChatGPT) đã đăng nhập — Xưởng gọi thẳng Codex." if self.co_codex else
+                    "Chưa có Codex đăng nhập — dùng extension ChatGPT hoặc dán tay."))
+
     def _trang_thai_ext(self):
-        noi = self.cau.ext_dang_ket_noi()
-        self.l_ext.configure(text="● ChatGPT" if noi else "○ ChatGPT", fg=MAU["xanh"] if noi else MAU["chu_phu"])
+        noi = self.co_codex or self.cau.ext_dang_ket_noi()
+        self.l_ext.configure(text=("● Codex" if self.co_codex else "● ChatGPT") if noi else "○ ChatGPT",
+                             fg=MAU["xanh"] if noi else MAU["chu_phu"])
         can_tay = bool(self.viec_hien and self.viec_hien.ma in self.cho_tra_loi and not noi)
         if can_tay and not self.h_tay.winfo_ismapped():
             self.h_tay.pack(side="left")
@@ -244,7 +256,7 @@ class App:
              "am_thanh": self.v_am.get(), "binh_luan": self.v_bl.get(), "follow": self.v_fl.get(),
              "phong_to": self.v_pt.get(), "thu_muc_xuat": self.v_ra.get().strip(),
              "ngon_ngu": [n for n, v in self.v_ng.items() if v.get()]}
-        ghi_json(thu_muc_du_lieu() / "cai_dat.json", c)
+        ghi_json(thu_muc_du_lieu() / "cai_dat.json", {**c, "mac_dinh_giu_khung_v1": True})
         return c
 
     def _bat_dau(self):
@@ -306,6 +318,20 @@ class App:
             self.q.put(("log", f"XONG: {ra}"))
             return ra
         cl, anh = v.cau_lenh()
+        if self.co_codex:
+            self.q.put(("log", f"Việc {v.ma}: gửi Codex (ChatGPT) xem video + dịch…"))
+            for lan in (1, 2):
+                try:
+                    chu = codex.hoi(cl, anh, v.thu, ctx.con(0.35, 0.05, ""), f"codex_{lan}")
+                    canh_bao = v.nhan_tra_loi(chu)
+                    if canh_bao:
+                        self.q.put(("log", "Lưu ý từ Codex: " + "; ".join(canh_bao[:8])))
+                    ra = v.xuat(ctx.con(0.4, 0.6, "Xuất: "))
+                    self.q.put(("log", f"XONG: {ra}"))
+                    return ra
+                except LoiNguoiDung as exc:
+                    self.q.put(("log", f"Codex lần {lan}: {exc}"))
+            self.q.put(("log", "Codex không xong — chuyển sang extension / dán tay."))
         ev, hop = threading.Event(), []
         self.cho_tra_loi[v.ma] = (ev, hop)
         self.cau.giao(v.ma, cl, anh)

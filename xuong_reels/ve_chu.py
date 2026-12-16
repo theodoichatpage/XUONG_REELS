@@ -29,6 +29,18 @@ def dat_font_pixel(bat: bool) -> None:
     he_so_cao.cache_clear()
 
 
+def du_glyph(s: str) -> bool:
+    """Font pixel có đủ mọi ký tự của s không (ký tự thiếu vẽ ra ô trống giống ký tự riêng U+10FFFD)."""
+    f = ImageFont.truetype(FONT_PIXEL, 40)
+    trong = f.getmask("\U0010FFFD")
+    mt = bytes(trong)
+    for ch in set(s) - set(" \n"):
+        m = f.getmask(ch)
+        if m.size == trong.size and bytes(m) == mt:
+            return False
+    return True
+
+
 def duong_font(ten: str) -> str:
     if Path(ten).is_file():
         return str(Path(ten))
@@ -40,7 +52,8 @@ def duong_font(ten: str) -> str:
 
 @lru_cache(maxsize=128)
 def font(ngon: str, co: int) -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype(duong_font(FONT.get(ngon, FONT["en"])), max(6, co))
+    ten = FONT_THUONG["en"] if ngon == "_thuong" else FONT.get(ngon, FONT["en"])
+    return ImageFont.truetype(duong_font(ten), max(6, co))
 
 
 @lru_cache(maxsize=64)
@@ -101,13 +114,18 @@ def ngat_dong(s: str, ngon: str, co: int, rong: int) -> list[str]:
 
 def anh_chu(s: str, ngon: str, cao_net: float, mau, mau_vien, rong_toi_da: int, vien: int = 2) -> np.ndarray:
     """Chữ RGBA: nét cao ~cao_net điểm ảnh, vừa rong_toi_da (tối đa 2 dòng, nhỏ dần nếu vẫn không vừa)."""
+    s = " ".join(str(s).split()) if "\n" not in str(s) else "\n".join(" ".join(x.split()) for x in str(s).split("\n"))
+    if ngon in ("en", "vi") and FONT[ngon] == FONT_PIXEL and not du_glyph(s):
+        ngon_ve = "_thuong"                         # font pixel thiếu ký tự (≈, →…): dùng font thường cho dòng này
+    else:
+        ngon_ve = ngon
     co = int(round(cao_net / he_so_cao(ngon)))
     for _ in range(12):
-        dong = ngat_dong(s, ngon, co, rong_toi_da)
-        if len(dong) <= 2 and all(font(ngon, co).getlength(d) <= rong_toi_da for d in dong):
+        dong = [x for para in s.split("\n") for x in ngat_dong(para, ngon_ve, co, rong_toi_da)]
+        if len(dong) <= 2 and all(font(ngon_ve, co).getlength(d) <= rong_toi_da for d in dong):
             break
         co = int(co * 0.9)
-    anh = [alpha_dong(d, ngon, co) for d in dong[:2]]
+    anh = [alpha_dong(d, ngon_ve, co) for d in dong[:2]]
     gian = int(co * 0.18)
     W = max(a.shape[1] for a in anh) + 2 * vien
     H = sum(a.shape[0] for a in anh) + gian * (len(anh) - 1) + 2 * vien
