@@ -11,4 +11,10 @@ if sys.stdout is None:                       # bản EXE không có cửa sổ d
     import tempfile
     sys.stdout = sys.stderr = open(os.path.join(tempfile.gettempdir(), "xuong_reels_stdout.txt"), "w",
                                    encoding="utf-8")
+else:
+    for _s in (sys.stdout, sys.stderr):
+        try:
+            _s.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
 sys.exit(main(sys.argv[1:]))
