@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Xưởng Reels – ChatGPT",
+  "version": "1.0.0",
+  "description": "Nhận câu lệnh từ Xưởng Reels trên máy, gửi vào ChatGPT (tài khoản của bạn) và gửi trả lời về Xưởng.",
+  "permissions": ["storage"],
+  "host_permissions": ["http://127.0.0.1:47321/*", "https://chatgpt.com/*"],
+  "background": {"service_worker": "nen.js"},
+  "content_scripts": [{"matches": ["https://chatgpt.com/*"], "js": ["chatgpt.js"], "run_at": "document_idle"}]
+}

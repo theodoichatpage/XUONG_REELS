@@ -1,0 +1,7 @@
+.venv*/
+__pycache__/
+*.pyc
+ban_cai_*/
+build_tam/
+*.log
+*.mp4

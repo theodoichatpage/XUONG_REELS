@@ -1,0 +1,192 @@
+"""Câu lệnh gửi ChatGPT (web, tài khoản của bạn) và đọc trả lời: sửa chữ tiếng Anh máy đọc, dịch 4 thứ tiếng, đánh
+dấu dòng tên kênh / dòng đọc nhầm, chọn vùng phóng to, viết bình luận góc nhìn cá nhân, nội dung đăng bài."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from .nen import NGON_NGU, DocKhung, Video
+
+DINH_DANG = "xuong-reels/ban-dich-1"
+SO_KHUNG_CANH = 10
+
+CAU_LENH = """Bạn giúp mình làm các bản ngôn ngữ cho một video ngắn (Reels). Mã việc: {ma}.
+Video giữ nguyên hình, chỉ thay chữ. Ảnh đính kèm:
+- {anh_dong}: ảnh cắt từng dòng chữ trên video, mã dòng (L01, L02…) ghi bên trái.
+- {anh_canh}: {so_khung} khung của video, mỗi khung ghi "giây" (thời gian video gốc) và có lưới tọa độ theo điểm ảnh
+  video gốc {rong}×{cao}.
+Bảng dòng chữ (máy đọc, có thể sai chính tả) nằm cuối tin nhắn: id, en, tu/den (giây hiện), hop [x0, y0, x1, y1].
+
+Việc cần làm:
+1. "dong": với TỪNG dòng trong bảng:
+   - "en": sửa chữ tiếng Anh cho đúng như trong ảnh (giữ chữ HOA/thường như gốc).
+   - "ja", "ko", "th", "vi": dịch tự nhiên, văn phong Reels ngắn gọn, cùng giọng điệu; độ dài ≤ ~1,3 lần bản tiếng Anh;
+     giữ mọi con số bằng chữ số 0–9. Đọc các dòng hiện cùng lúc như một câu rồi chia lại cho đúng từng dòng.
+     Đổi độ F sang độ C cho VI và đổi cả công thức liên quan; EN/JA/KO/TH dùng độ F. Giữ các mốc thời lượng thật
+     của thao tác đếm và đo. Cân độ dài theo bề rộng hộp chữ đã đo, ưu tiên làm nổi đúng cụm nhấn trong ảnh gốc.
+   - "ten_kenh": true nếu dòng là tên kênh / @tài khoản / logo chữ của video gốc (sẽ thay bằng tên kênh của mình).
+   - "bo": true nếu máy đọc nhầm thứ KHÔNG phải chữ (hoa văn, hình vẽ) hoặc chữ là một phần hình không nên đổi
+     (biển số trong ảnh chụp, chữ trên bao bì thật…) — dòng đó giữ nguyên hình gốc.
+2. "phong_to": 0–4 đoạn cần người xem NHÌN KỸ CHI TIẾT (vết thương, dụng cụ, con số, bộ phận đang được giải thích…):
+   "tu"/"den" = giây (đoạn 1,5–5 giây), "vung" = [x0, y0, x1, y1] vùng chi tiết theo số trên lưới, "ly_do" ngắn.
+   Không chọn đoạn có nhiều chữ rải khắp màn hình.
+3. "binh_luan": 3–5 câu BÌNH LUẬN theo GÓC NHÌN CÁ NHÂN của chủ kênh {ten_kenh} (ngôi "mình"/"I": nhận xét, kinh nghiệm,
+   mẹo thêm, cảm nghĩ, câu hỏi gợi người xem trả lời) — KHÔNG lặp lại chữ đã có trên video. "tu"/"den" = giây hiện
+   (mỗi câu 2,5–5 giây, không chồng nhau, rải đều cả video, không đặt trong 3 giây cuối), mỗi câu ≤ 70 ký tự tiếng Anh,
+   đủ "en", "ja", "ko", "th", "vi".
+4. "dang_bai": cho mỗi thứ tiếng en, ja, ko, th, vi: "tieu_de" (≤ 80 ký tự), "mo_ta" (2–3 câu, có góc nhìn cá nhân
+   và câu kêu gọi theo dõi kênh {ten_kenh}), "hashtag" (5–8 thẻ).
+
+Trả lời bằng ĐÚNG MỘT khối ```json``` (không giải thích thêm), theo mẫu:
+```json
+{{"dinh_dang": "{dinh_dang}", "ma": "{ma}",
+ "dong": [{{"id": "L01", "en": "DON'T SWALLOW", "ja": "飲み込まないで", "ko": "삼키지 마", "th": "อย่ากลืน",
+           "vi": "ĐỪNG NUỐT", "ten_kenh": false, "bo": false}}],
+ "phong_to": [{{"tu": 9.0, "den": 12.5, "vung": [150, 600, 600, 1000], "ly_do": "vết thương"}}],
+ "binh_luan": [{{"tu": 3.0, "den": 6.5, "en": "I used to do this too — big mistake.", "ja": "…", "ko": "…",
+                "th": "…", "vi": "Mình từng làm vậy — sai to luôn."}}],
+ "dang_bai": {{"en": {{"tieu_de": "…", "mo_ta": "…", "hashtag": ["#…"]}}, "ja": {{}}, "ko": {{}}, "th": {{}}, "vi": {{}}}}}}
+```
+Phải đủ {so_dong} dòng: {ds_id}.
+
+===== BẢNG DÒNG CHỮ =====
+{bang}
+===== HẾT =====
+"""
+
+
+def anh_canh(v: Video, ra: Path) -> list[float]:
+    """10 khung rải đều (5 × 2), ghi giây + lưới tọa độ video gốc."""
+    giay = [round(v.thoi_luong * (i + 0.5) / SO_KHUNG_CANH, 2) for i in range(SO_KHUNG_CANH)]
+    can = {int(t * v.fps): i for i, t in enumerate(giay)}
+    anh = {}
+    for i, fr in DocKhung(v):
+        if i in can:
+            anh[can[i]] = fr.copy()
+        if i > max(can):
+            break
+    try:
+        F, F2 = ImageFont.truetype("arial.ttf", 15), ImageFont.truetype("arialbd.ttf", 26)
+    except OSError:
+        F = F2 = ImageFont.load_default()
+    w = 300 if v.cao >= v.rong else 420
+    s = w / v.rong
+    h = int(v.cao * s)
+    buoc = 100 if v.rong >= 700 else 50
+    tong = Image.new("RGB", (5 * (w + 12), 2 * (h + 44)), "#101014")
+    for j, t in enumerate(giay):
+        fr = anh.get(j)
+        if fr is None:
+            continue
+        im = Image.fromarray(fr).resize((w, h))
+        d = ImageDraw.Draw(im)
+        for x in range(0, v.rong, buoc):
+            d.line([(x * s, 0), (x * s, h)], fill=(0, 200, 100), width=1)
+            if x % (2 * buoc) == 0:
+                d.text((x * s + 1, 1), str(x), fill=(255, 255, 0), font=F, stroke_width=2, stroke_fill=(0, 0, 0))
+        for y in range(0, v.cao, buoc):
+            d.line([(0, y * s), (w, y * s)], fill=(0, 200, 100), width=1)
+            if y % (2 * buoc) == 0:
+                d.text((1, y * s + 1), str(y), fill=(255, 255, 0), font=F, stroke_width=2, stroke_fill=(0, 0, 0))
+        x0, y0 = (j % 5) * (w + 12), (j // 5) * (h + 44)
+        tong.paste(im, (x0, y0 + 40))
+        ImageDraw.Draw(tong).text((x0 + 6, y0 + 6), f"{t:.1f} giây", fill=(255, 220, 80), font=F2)
+    tong.save(ra, quality=90)
+    return giay
+
+
+def cau_lenh(ma: str, dong: list[dict], v: Video, anh_dong: list[Path], anh_c: Path, ten_kenh: str) -> str:
+    bang = "\n".join(json.dumps({"id": d["id"], "en": d["en"], "tu": d["tu"], "den": d["den"], "hop": d["hop"]},
+                                ensure_ascii=False) for d in dong)
+    return CAU_LENH.format(ma=ma, anh_dong=", ".join(p.name for p in anh_dong) or "(không có)", anh_canh=anh_c.name,
+                           so_khung=SO_KHUNG_CANH, rong=v.rong, cao=v.cao, ten_kenh=ten_kenh or "của mình",
+                           dinh_dang=DINH_DANG, so_dong=len(dong), ds_id=", ".join(d["id"] for d in dong) or "(không)",
+                           bang=bang or "(video không có chữ)")
+
+
+def tim_json(chu: str) -> dict | None:
+    """JSON trong trả lời ChatGPT (khối ```json``` hoặc đoạn {...} lớn nhất)."""
+    for m in re.finditer(r"```(?:json)?\s*(\{.*?\})\s*```", chu, re.S):
+        try:
+            return json.loads(m.group(1))
+        except ValueError:
+            pass
+    a, b = chu.find("{"), chu.rfind("}")
+    if 0 <= a < b:
+        try:
+            return json.loads(chu[a:b + 1])
+        except ValueError:
+            return None
+    return None
+
+
+def doc_tra_loi(chu_hay_dict, dong: list[dict], thoi_luong: float) -> tuple[dict, list[str]]:
+    """→ (kết quả đã chuẩn hóa, lỗi). Kết quả: {ban{id:{ng:chu}}, ten_kenh[ids], bo[ids], phong_to, binh_luan,
+    dang_bai}. Thiếu dòng / thứ tiếng thì dùng tiếng Anh và báo trong lỗi (vẫn dùng được)."""
+    d = chu_hay_dict if isinstance(chu_hay_dict, dict) else tim_json(str(chu_hay_dict or ""))
+    if not isinstance(d, dict) or not isinstance(d.get("dong", []), list):
+        return {}, ["Không thấy khối JSON đúng mẫu trong trả lời."]
+    loi = []
+    theo_id = {str(e.get("id")): e for e in d.get("dong") or [] if isinstance(e, dict)}
+    ban, kenh, bo = {}, [], []
+    for x in dong:
+        e = theo_id.get(x["id"])
+        if e is None:
+            loi.append(f"thiếu dòng {x['id']}")
+            e = {}
+        en = str(e.get("en") or x["en"]).strip()
+        r = {"en": en}
+        for ng in NGON_NGU:
+            if ng != "en":
+                s = str(e.get(ng) or "").strip()
+                if not s and e:
+                    loi.append(f"{x['id']} thiếu {ng}")
+                r[ng] = s or en
+        ban[x["id"]] = r
+        if e.get("ten_kenh"):
+            kenh.append(x["id"])
+        if e.get("bo"):
+            bo.append(x["id"])
+    pt = []
+    for z in d.get("phong_to") or []:
+        try:
+            pt.append({"tu": float(z["tu"]), "den": float(z["den"]), "vung": [float(t) for t in z["vung"]][:4],
+                       "ly_do": str(z.get("ly_do") or "")[:80]})
+        except (KeyError, TypeError, ValueError):
+            continue
+    bl = []
+    for b in d.get("binh_luan") or []:
+        try:
+            tu, den = float(b["tu"]), float(b["den"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        en = str(b.get("en") or "").strip()
+        if not en or den - tu < 1.0 or tu >= thoi_luong:
+            continue
+        r = {"tu": max(0.0, tu), "den": min(thoi_luong, den), "en": en[:120]}
+        for ng in NGON_NGU:
+            r[ng] = (str(b.get(ng) or "").strip() or en)[:120]
+        if bl and r["tu"] < bl[-1]["den"]:
+            r["tu"] = bl[-1]["den"] + 0.2
+        if r["den"] - r["tu"] >= 1.5:
+            bl.append(r)
+    db = d.get("dang_bai") if isinstance(d.get("dang_bai"), dict) else {}
+    return {"ban": ban, "ten_kenh": kenh, "bo": bo, "phong_to": pt[:4], "binh_luan": bl[:6], "dang_bai": db}, loi
+
+
+def van_ban_dang_bai(db: dict, ngon_ngu: list[str]) -> str:
+    phan = []
+    for ng in ngon_ngu:
+        e = db.get(ng) or {}
+        tag = e.get("hashtag") or []
+        tag = " ".join(tag) if isinstance(tag, list) else str(tag)
+        phan.append(f"===== {ng.upper()} =====\n{e.get('tieu_de', '')}\n\n{e.get('mo_ta', '')}\n\n{tag}\n")
+    return "\n".join(phan)
+
+
+def _np(x):
+    return np.asarray(x)
