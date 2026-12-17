@@ -65,3 +65,4 @@ description: Dựng chữ Bynex cho video pixel trong Xưởng Reels, giữ cỡ
 - Xóa chữ nguồn bằng trung vị từng hàng trời của **chính khung đó** (không dán khung 0 – từng để lại bóng nhiệt kế). Mặt nạ: nét sáng hơn mức trời + viền tối + điểm mép lệch màu trời > 22 quanh nét, nới 7 × 7, trừ vùng nhiệt kế/cột (x_cat, y_cat).
 - EN giữ nguyên chữ gốc (chỉ thay tên kênh trên cột). TH/KO/JA giữ số °F của nguồn; VI đổi nhãn nhiệt kế °C và các số lớn (12,8 °C, 21,1 °C).
 - Kiểm hồi quy: `tu_kiem.k_mau_de_vi` (68 dòng 4 thứ tiếng lệch ≤ 1,5 px, không dòng nào phải giảm cỡ) + ảnh A/B `outputs/Nghiem_thu_1.1.2/ab_chu_goc_vs_ban_dich.jpg`.
+- Dấu "+" (1.1.3): XFVN Bynex có dấu "+" nhỏ và cao hơn nguồn. Vẽ bằng ô pixel: rộng 32/42, cao 30/42, nét dọc 8/42, nét ngang 6/42 theo thân chữ, tâm ở giữa thân (`mau_de._cong`).

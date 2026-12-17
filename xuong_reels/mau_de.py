@@ -279,6 +279,34 @@ def _xap_xi(d, x, y_than, cap, mau):
     return 5 * o + round(cap * .25)
 
 
+def _cong(d, x, y_than, cap, mau):
+    """Dấu + pixel như nguồn (đo ở khung 480, thân 42 px): rộng 32, cao 30, nét dọc 8, nét ngang 6,
+    tâm trùng tâm thân chữ. Dấu + của XFVN Bynex nhỏ và cao hơn."""
+    w, h = round(cap * 32 / 42), round(cap * 30 / 42)
+    sv, sh = max(2, round(cap * 8 / 42)), max(2, round(cap * 6 / 42))
+    y0 = y_than + round((cap - h) / 2)
+    xv, yh = x + round((w - sv) / 2), y0 + round((h - sh) / 2)
+    d.rectangle((xv, y0, xv + sv - 1, y0 + h - 1), fill=mau)
+    d.rectangle((x, yh, x + w - 1, yh + sh - 1), fill=mau)
+    return w + round(cap * 4 / 42)
+
+
+def _rong_doan(f, t, cap):
+    import re
+    return sum(round(cap * 36 / 42) if p == "+" else f.getlength(p) for p in re.split(r"(\+)", t) if p)
+
+
+def _ve_doan(d, f, x, pad, y_than, t, cap, mau):
+    import re
+    for p in re.split(r"(\+)", t):
+        if p == "+":
+            x += _cong(d, x, y_than, cap, mau)
+        elif p:
+            d.text((x, pad), p, font=f, fill=mau)
+            x += f.getlength(p)
+    return x
+
+
 @lru_cache(maxsize=512)
 def dong_chu(spans, cap, ngon="vi"):
     """Một dòng chữ: trả (ảnh BGRA, dịch đỉnh thân chữ trong ảnh, độ rộng mực, đo đạc).
@@ -289,7 +317,7 @@ def dong_chu(spans, cap, ngon="vi"):
     ref = KY_TU_CHUAN[ngon]
     h_top, h_bot = f.getbbox(ref)[1], f.getbbox(ref)[3]
     pad = s
-    rong = pad * 2 + round(sum(f.getlength(t.lstrip("≈ ")) + (cap * 2 if t.startswith("≈") else 0) for t, _ in spans))
+    rong = pad * 2 + round(sum(_rong_doan(f, t.lstrip("≈ "), cap) + (cap * 2 if t.startswith("≈") else 0) for t, _ in spans))
     im = Image.new("RGBA", (rong, s * 3))
     d = ImageDraw.Draw(im)
     x = pad
@@ -298,8 +326,7 @@ def dong_chu(spans, cap, ngon="vi"):
         if t.startswith("≈"):
             x += _xap_xi(d, x, pad + h_top, cap, mau)
             t = t[1:].lstrip()
-        d.text((x, pad), t, font=f, fill=mau)
-        x += f.getlength(t)
+        x = _ve_doan(d, f, x, pad, pad + h_top, t, cap, mau)
     a = np.asarray(im)
     mask = (a[:, :, 3] >= 128).astype(np.uint8) * 255
     ys, xs = np.flatnonzero(mask.max(1)), np.flatnonzero(mask.max(0))

@@ -198,6 +198,12 @@ def k_mau_de_vi():
         for a, b, x, top, cap, spans in phu:
             assert mau_de.dong_chu(tuple(spans), cap, n)[2]["rong_muc"] <= 320
     assert not giam, f"dòng dịch phải giảm cỡ: {giam}"
+    # Dấu + vẽ pixel như nguồn: rộng 32, cao 30, nét dọc 8 / ngang 6 ở thân 42 px.
+    t, dinh, _ = mau_de.dong_chu((("+", "k"),), 42, "vi")
+    m = t[:, :, :3].max(2) > 200
+    ys, xs = np.flatnonzero(m.any(1)), np.flatnonzero(m.any(0))
+    assert (xs[-1] - xs[0] + 1, ys[-1] - ys[0] + 1) == (32, 30), "dấu + khác cỡ nguồn"
+    assert abs((ys[0] + ys[-1]) / 2 - (dinh + 20.5)) <= 1, "dấu + lệch tâm thân chữ"
     assert mau_de.spans_dich("30 CHIRPS + 40", "30 ครั้ง + 40", "th") == (("30", "v"), (" ครั้ง + ", "k"), ("40", "v"))
     # Codex khai giu_tieng_goc phủ cả video: Xưởng vẫn giữ đủ hai câu, câu mở cố định.
     kq = mau_de.bo_sung_loi_binh({"loi_binh_vi": [{"tu": 0, "den": 1.4, "vi": "Thử nghe dế gáy!"}],
