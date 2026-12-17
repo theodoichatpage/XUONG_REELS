@@ -72,9 +72,9 @@ def k_zoom():
     return f"{ke[0]['muc']}× {ke[0]['tu']}–{ke[0]['den']} s"
 
 
-@muc("Đọc trả lời ChatGPT (thiếu thứ tiếng → dùng tiếng Anh)")
+@muc("Đọc trả lời ChatGPT và phát hiện dòng chưa dịch")
 def k_doc_tra_loi():
-    from .dich import doc_tra_loi
+    from .dich import doc_tra_loi, thieu_ban_dich
     dong = [{"id": "L01", "en": "HELO"}, {"id": "L02", "en": "@OLDNAME"}]
     tl = "```json\n" + json.dumps({"dong": [{"id": "L01", "en": "HELLO", "vi": "XIN CHÀO", "ja": "こんにちは"},
                                             {"id": "L02", "en": "@OLDNAME", "ten_kenh": True}],
@@ -82,7 +82,8 @@ def k_doc_tra_loi():
                                    "binh_luan": [{"tu": 2, "den": 5, "en": "I love this.", "vi": "Mình thích."}],
                                    "dang_bai": {"en": {"tieu_de": "T"}}}, ensure_ascii=False) + "\n```"
     kq, loi = doc_tra_loi(tl, dong, 20)
-    assert kq["ban"]["L01"]["vi"] == "XIN CHÀO" and kq["ban"]["L01"]["ko"] == "HELLO"
+    assert kq["ban"]["L01"]["vi"] == "XIN CHÀO" and kq["ban"]["L01"]["ko"] == ""
+    assert thieu_ban_dich(dong, kq, ["ko", "ja"]) == ["L01 / KO"]
     assert kq["ten_kenh"] == ["L02"] and len(kq["binh_luan"]) == 1 and kq["binh_luan"][0]["th"] == "I love this."
     assert any("ko" in x for x in loi)
     return f"{len(loi)} lưu ý"
@@ -224,18 +225,94 @@ def k_mau_de_vi():
             f"lời cuối {cuoi['tu']}–{cuoi['den']} s")
 
 
-@muc("Lời bình VI đổi mốc và chừa tiếng gốc cùng điểm lặp")
+@muc("Lời bình VI luồng chung: luôn câu mở + câu kết, chừa đuôi lặp và tiếng ting")
 def k_loi_binh_vi():
     from .loi_binh import moc_doc
 
+    # Codex khai giữ tiếng gần cả clip + câu kết sát cuối: trước 1.2.0 cả hai câu bị bỏ.
     kq = {"loi_binh_vi": [{"tu": 1, "den": 4, "vi": "Chồng đoạn đếm."},
                           {"tu": 10, "den": 14, "vi": "Bạn thử đếm nhé."},
-                          {"tu": 20, "den": 23, "vi": "Sát vòng lặp."}],
+                          {"tu": 20, "den": 23, "vi": "Bạn đếm được mấy? Theo dõi kênh nhé."}],
           "giu_tieng_goc": [{"tu": 0, "den": 8}]}
-    doan, bao_ve = moc_doc(kq, 1.25, 19, 16.2)
-    assert doan == [{"tu": 8.0, "den": 11.2, "vi": "Bạn thử đếm nhé."}]
-    assert (0, 6.4) in bao_ve and (16.2, 19) in bao_ve
-    return "khớp mốc video đã tua"
+    doan, bao_ve = moc_doc(kq, 1.25, 19, 16.2, t_bam=17.4)
+    assert [m["vai"] for m in doan] == ["mo", "ket"], doan
+    mo, ket = doan
+    assert mo["tu"] < 1 and ket["den"] <= 16.2 and ket["tu"] > mo["den"]
+    assert (16.2, 19) in bao_ve and not any(a < ket["den"] and b > ket["tu"] for a, b in bao_ve)
+    # Clip 12 s / 24 fps: câu kết xong trước tiếng ting và đuôi 10 khung.
+    kq = {"loi_binh_vi": [{"tu": 0.1, "den": 2.0, "vi": "Ánh sáng đi qua kính ra sao?"},
+                          {"tu": 9.0, "den": 11.5, "vi": "Bạn thấy gì? Theo dõi Pivolto nhé."}],
+          "giu_tieng_goc": [{"tu": 2.0, "den": 9.5}]}
+    doan, bao_ve = moc_doc(kq, 1, 12, None, t_bam=251 / 24)
+    assert len(doan) == 2 and doan[1]["den"] <= 251 / 24 - .1 and doan[0]["den"] <= 2.0 + 1e-6
+    return f"mở {doan[0]['tu']:.2f}–{doan[0]['den']:.2f}s, kết {doan[1]['tu']:.2f}–{doan[1]['den']:.2f}s (ting {251/24:.2f}s)"
+
+
+@muc("Luồng chung: 24 fps CFR (nguồn 20 fps), thân chữ đo từ khung, chữ có dấu không bị thu")
+def k_luong_chung():
+    from PIL import Image, ImageDraw
+
+    from . import chu_bynex as CB, dung, nen
+    # Ánh xạ mốc thời gian: 12 s ở 20 fps → 288 khung 24 fps; 30 fps 896 khung → 717.
+    assert dung.so_khung_ra(12.0, 1) == 288 and dung.khung_nguon(287, 1, 20) == 239
+    assert dung.so_khung_ra(896 / 30, 1) == 717 and dung.khung_nguon(716, 1, 30) == 895
+    # Video tổng hợp 20 fps 2 s có chữ → dựng ra 48 khung CFR.
+    with nen.thu_muc_tam() as td:
+        src = Path(td) / "n20.mp4"
+        g = nen.GhiVideo(src, 360, 640, 20)
+        for i in range(40):
+            im = Image.new("RGB", (360, 640), (20, 30, 50))
+            ImageDraw.Draw(im).text((40, 100), "LIGHT BENDS", font=CB.font("Regular", CB.co_theo_than(30, "en", "Regular")),
+                                    fill=(240, 240, 240))
+            g.ghi(np.asarray(im))
+        g.xong()
+        v = nen.mo_video(src)
+        fr = next(iter(nen.DocKhung(v)))[1]
+        d = {"id": "L01", "en": "LIGHT BENDS", "mau_chu": [240, 240, 240], "mau_nen": [20, 30, 50]}
+        do = CB.do_dong(fr, d, [30, 90, 330, 150])
+        assert do and abs(do["than"] - 30) <= 1, do
+        tk = dung.dung(v, [{**d, "en_ocr": "LIGHT BENDS", "tu": 0, "den": 2, "hop": [30, 90, 330, 150],
+                            "vet": [[0, 30, 90, 330, 150], [2, 30, 90, 330, 150]], "di_chuyen": False, "cao_chu": 30}],
+                       {"L01": {"vi": "ÁNH SÁNG BẺ CONG"}}, {"vi": Path(td) / "vi.mp4"}, nen.NguCanh(),
+                       toc_do=1.0, follow=False)
+        assert tk["khung"] == 48 and tk["fps"] == 24 and tk["khung_lap_nguon"] == 8, tk["khung"]
+        c = tk["chu"]["L01"]["vi"]
+        assert c["font"] == "XFVN-Bynex-Regular" and abs(c["than_ve"] - 30) <= 1 and c["giam_co"] == 1.0, c
+    # Cụm số + đơn vị không bị ngắt; JA ngắt ở dấu câu.
+    f = CB.font("Bold", 40)
+    assert all("70\u00a0°F" in x or "70" not in x for x in CB.ngat("NHIỆT ĐỘ LÀ 70 °F VÀO BAN ĐÊM HÈ", "vi", f, 30, 300, 2))
+    return f"48 khung 24 fps từ nguồn 20 fps; thân đo {do['than']} px, VI vẽ {c['than_ve']} px Regular"
+
+
+@muc("Đọc chữ: gộp mảnh cùng hàng, gộp dòng trùng, hàng xóm không ép cỡ")
+def k_gop_dong():
+    from . import doc_chu
+
+    # Một khung đọc ra "SENO" | "THIS TO SOMEONE" và dòng dưới riêng → 2 hàng, hàng trên đủ câu.
+    hang = doc_chu.gop_cung_hang([(95, 150, 170, 180, "SENO", .82), (183, 150, 500, 180, "THIS TO SOMEONE", .95),
+                                  (128, 184, 470, 214, "WHO SAYS", .95), (300, 40, 330, 70, "5", .9)])
+    chu = sorted(h[4] for h in hang)
+    assert "SENO THIS TO SOMEONE" in chu and "WHO SAYS" in chu and len(hang) == 3, chu
+    # Hai nhãn cùng hàng cách xa (> 1 chiều cao chữ) không bị gộp.
+    assert len(doc_chu.gop_cung_hang([(20, 100, 120, 130, "THUMBS", .9), (400, 100, 520, 130, "PINKIES", .9)])) == 2
+    # Chữ phóng to lúc hiện bị nối thành 2 dòng trùng → 1 dòng di chuyển.
+    a = {"en": "OF YOUR 5", "tu": 0.0, "den": 2.17, "hop": [200, 180, 490, 230], "vet": [[0.0, 200, 180, 490, 230]],
+         "di_chuyen": False, "cao_chu": 42}
+    b = {"en": "OF YOUR 5", "tu": 1.83, "den": 2.84, "hop": [222, 175, 560, 230], "vet": [[2.0, 222, 175, 560, 230]],
+         "di_chuyen": False, "cao_chu": 42}
+    c = {"en": "FINGERS", "tu": 0.0, "den": 2.84, "hop": [238, 238, 486, 283], "vet": [[0.0, 238, 238, 486, 283]],
+         "di_chuyen": False, "cao_chu": 42}
+    ra = doc_chu.gop_trung([a, b, c])
+    assert len(ra) == 2 and ra[0]["den"] == 2.84 and ra[0]["di_chuyen"], ra
+    # Không lần đọc nào đủ câu: "1 OF'YOUR" | "OF YOUR 5" → "1 OF'YOUR 5", hộp = hợp hai hộp.
+    from collections import Counter
+    L = {"vet": [[0, 162, 180, 490, 229], [.33, 230, 180, 558, 229]], "doc": [("1 OF'YOUR", .9), ("OF YOUR 5", .9)],
+         "anh_theo_chu": {"1 OF'YOUR": (.9, np.zeros((40, 300, 3), np.uint8)),
+                          "OF YOUR 5": (.9, np.zeros((42, 280, 3), np.uint8))}}
+    en, hop, _ = doc_chu.ghep_doc_thieu("1 OF'YOUR", np.array([162, 180, 490, 229.]), L["anh_theo_chu"]["1 OF'YOUR"][1],
+                                        L, Counter({"1 OF'YOUR": 1.9, "OF YOUR 5": 1.8}), 1.9)
+    assert en == "1 OF'YOUR 5" and hop[2] == 558, (en, hop)
+    return "3 hàng từ 4 mảnh; nhãn xa giữ riêng; dòng trùng gộp 0–2,84 s; ghép «1 OF'YOUR» + «OF YOUR 5»"
 
 
 @muc("Extension đi kèm có phiên bản + tự cập nhật")
@@ -327,7 +404,7 @@ def k_web():
 
 def chay(mp4: str | None = None) -> int:
     KQ.clear()
-    for f in (k_moi_truong, k_thai, k_loc, k_zoom, k_doc_tra_loi, k_the, k_nhac, k_nhac_khop_hinh, k_khung_lap, k_mau_de_vi, k_loi_binh_vi, k_ext, k_web):
+    for f in (k_moi_truong, k_thai, k_loc, k_zoom, k_doc_tra_loi, k_the, k_nhac, k_nhac_khop_hinh, k_khung_lap, k_mau_de_vi, k_loi_binh_vi, k_luong_chung, k_gop_dong, k_ext, k_web):
         f()
     if mp4:
         k_video(mp4)

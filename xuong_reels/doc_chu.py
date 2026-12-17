@@ -16,6 +16,7 @@ TAN_SO = 3.0             # lần đọc mỗi giây
 RONG_DOC = 600           # khung thu về khổ 600 ngang trước khi đọc
 DIEM_TOI_THIEU = 0.6
 HO_GIAN = 0.65           # giây: dòng vắng mặt lâu hơn thế coi như đã tắt
+DIEM_MOT_LAN = 0.78      # dòng chỉ đọc được một lần (cảnh lia nhanh) vẫn giữ nếu điểm ≥ mức này; Codex bỏ dòng rác
 
 
 @lru_cache(maxsize=1)
@@ -74,6 +75,7 @@ def doc(v: Video, ctx: NguCanh) -> list[dict]:
         else:
             kq = []
             doc_ra, _ = ocr()(np.ascontiguousarray(fr[:, :, ::-1]))
+            tho = []
             for q, chu, diem in doc_ra or []:
                 chu = str(chu).strip()
                 if float(diem) < DIEM_TOI_THIEU or not any(ch.isalnum() for ch in chu):
@@ -82,6 +84,8 @@ def doc(v: Video, ctx: NguCanh) -> list[dict]:
                 x0, y0, x1, y1 = q[:, 0].min(), q[:, 1].min(), q[:, 0].max(), q[:, 1].max()
                 if x1 - x0 < 6 or y1 - y0 < 5:
                     continue
+                tho.append((float(x0), float(y0), float(x1), float(y1), chu, float(diem)))
+            for x0, y0, x1, y1, chu, diem in gop_cung_hang(tho):
                 cat = fr[int(y0):int(y1) + 1, int(x0):int(x1) + 1]
                 mc, mn, tp = mau_chu_nen(cat)
                 # Đo chiều cao phần mực trước khi quy đổi về pixel nguồn.
@@ -120,8 +124,11 @@ def doc(v: Video, ctx: NguCanh) -> list[dict]:
             L["doc"].append((d["chu"], d["diem"]))
             L["cao_net"].append(d["cao_net"])
             L["mau"].append((d["mau_chu"], d["mau_nen"], d["tp"]))
-            if d["diem"] >= max((x[1] for x in L["doc"][:-1]), default=0):
-                L["anh"] = d["anh"]
+            # ảnh cắt tốt nhất CHO TỪNG CÁCH ĐỌC: ảnh gửi Codex phải khớp đúng chữ được chọn (không phải mảnh "1"
+            # điểm cao bị nối vào dòng "OF YOUR 5" — lỗi 1.2.4 lượt đầu: Codex dịch dòng thành "1")
+            cu = L.setdefault("anh_theo_chu", {}).get(d["chu"])
+            if cu is None or d["diem"] >= cu[0]:
+                L["anh_theo_chu"][d["chu"]] = (d["diem"], d["anh"])
         for L in [L for L in dang if t - L["vet"][-1][0] > HO_GIAN]:
             dang.remove(L)
             xong.append(L)
@@ -131,12 +138,24 @@ def doc(v: Video, ctx: NguCanh) -> list[dict]:
     ra = []
     for L in sorted(xong, key=lambda L: (L["vet"][0][0], L["vet"][0][2])):
         diem_max = max(d for _, d in L["doc"])
-        if len(L["vet"]) < 2 and diem_max < 0.9:
+        if len(L["vet"]) < 2 and diem_max < DIEM_MOT_LAN:
             continue                                   # đọc thoáng một lần, không chắc: bỏ
         dem = Counter()
         for chu, d in L["doc"]:
             dem[chu] += d
-        en = max(dem, key=lambda c: (dem[c], len(c)))
+        # cách đọc đầy đủ nhất trong các cách đọc đủ mạnh (máy đọc lúc thiếu "1", lúc thiếu "5" của "1 OF YOUR 5")
+        manh = max(dem.values())
+        en = max((c for c in dem if dem[c] >= .25 * manh), key=lambda c: (len(c.replace(" ", "")), dem[c]))
+        anh_en = L["anh_theo_chu"][en][1]
+        hop_en = np.median(np.array([x[1:] for x, (c, _) in zip(L["vet"], L["doc"]) if c == en]), 0)
+        en, hop_en, anh_en = ghep_doc_thieu(en, hop_en, anh_en, L, dem, manh)
+        # lần đọc thiếu chữ có hộp nằm gọn trong hộp câu đầy đủ → dùng hộp câu đầy đủ (xóa hết chữ cũ, không coi là
+        # chữ di chuyển)
+        bien = .15 * (hop_en[2] - hop_en[0])
+        for x, (c, _) in zip(L["vet"], L["doc"]):
+            if c != en and x[1] >= hop_en[0] - bien and x[3] <= hop_en[2] + bien and \
+                    abs((x[2] + x[4]) / 2 - (hop_en[1] + hop_en[3]) / 2) < .35 * (hop_en[3] - hop_en[1]):
+                x[1:] = [round(float(z), 1) for z in hop_en]
         hops = np.array([x[1:] for x in L["vet"]])
         hop = np.median(hops, 0)
         tam = (hops[:, 0:2] + hops[:, 2:4]) / 2
@@ -148,12 +167,102 @@ def doc(v: Video, ctx: NguCanh) -> list[dict]:
                    "hop": [int(round(x)) for x in hop], "vet": L["vet"], "di_chuyen": di,
                    "mau_chu": [int(x) for x in mc], "mau_nen": [int(x) for x in mn],
                    "cao_chu": int(round(float(np.median(L["cao_net"])))),
-                   "_anh": L.get("anh")})
+                   "_anh": anh_en})
+    ra = gop_trung(ra)
     ra = [d for d in ra if not giu_nguyen(d, v.rong)]
     ra = [d for d in ra if not la_manh(d, ra)]
     for j, d in enumerate(ra, 1):
         d["id"] = f"L{j:02d}"
     ctx.tien_do(1.0, f"Đọc được {len(ra)} dòng chữ")
+    return ra
+
+
+def gop_cung_hang(tho: list[tuple]) -> list[tuple]:
+    """Gộp các mảnh cùng một hàng chữ trong MỘT khung (máy đọc lúc thấy cả câu, lúc tách "SEND" | "THIS TO SOMEONE"):
+    chồng nhau theo chiều dọc ≥ 60 % chiều cao thấp hơn, cao gần bằng nhau (≥ 70 %), cách nhau ≤ 1 chiều cao chữ.
+    → [(x0, y0, x1, y1, chữ nối theo thứ tự trái → phải, điểm nhỏ nhất)]."""
+    con = sorted(tho, key=lambda m: m[0])
+    gop = True
+    while gop:
+        gop = False
+        for i in range(len(con)):
+            for j in range(i + 1, len(con)):
+                a, b = con[i], con[j]
+                ha, hb = a[3] - a[1], b[3] - b[1]
+                doc = min(a[3], b[3]) - max(a[1], b[1])
+                cach = max(a[0], b[0]) - min(a[2], b[2])
+                if doc >= .6 * min(ha, hb) and min(ha, hb) >= .7 * max(ha, hb) and cach <= max(ha, hb):
+                    trai, phai = (a, b) if a[0] <= b[0] else (b, a)
+                    con[i] = (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]),
+                              f"{trai[4]} {phai[4]}", min(a[5], b[5]))
+                    del con[j]
+                    gop = True
+                    break
+            if gop:
+                break
+    return con
+
+
+def ghep_doc_thieu(en: str, hop_en, anh_en, L: dict, dem: Counter, manh: float):
+    """Không lần đọc nào bắt đủ câu ("1 OF YOUR" | "OF YOUR 5"): phần chữ một cách đọc khác có thêm ở đầu/cuối —
+    khi hộp của nó cũng nhô ra phía đó ≥ 0,3 chiều cao chữ — được nối vào câu; hộp = hợp hai hộp, ảnh = hai ảnh cạnh
+    nhau (Codex thấy đủ chữ)."""
+    h = hop_en[3] - hop_en[1]
+    gon = lambda c: re.sub(r"[^0-9A-Za-zÀ-ỹ]", "", c)
+    for c in sorted((c for c in dem if c != en and dem[c] >= .25 * manh), key=lambda c: -dem[c]):
+        hops_c = [x[1:] for x, (cc, _) in zip(L["vet"], L["doc"]) if cc == c]
+        if not hops_c:
+            continue
+        hc = np.median(np.array(hops_c), 0)
+        if abs((hc[1] + hc[3]) / 2 - (hop_en[1] + hop_en[3]) / 2) > .35 * h:
+            continue
+        a, b = gon(en).upper(), gon(c).upper()
+        khop = [m for m in SequenceMatcher(None, a, b).get_matching_blocks() if m.size]
+        if not khop or sum(m.size for m in khop) < .5 * min(len(a), len(b)):
+            continue
+        dau, cuoi = b[:khop[0].b], b[khop[-1].b + khop[-1].size:]
+        them = False
+        if cuoi and khop[-1].a + khop[-1].size >= len(a) and hc[2] > hop_en[2] + .3 * h:
+            tu = c.split()
+            en, them = f"{en} {tu[-1] if gon(tu[-1]).upper() == cuoi else cuoi}", True
+        if dau and khop[0].a == 0 and hc[0] < hop_en[0] - .3 * h:
+            tu = c.split()
+            en, them = f"{tu[0] if gon(tu[0]).upper() == dau else dau} {en}", True
+        if them:
+            hop_en = np.array([min(hop_en[0], hc[0]), min(hop_en[1], hc[1]), max(hop_en[2], hc[2]),
+                               max(hop_en[3], hc[3])])
+            ac = L["anh_theo_chu"][c][1]
+            hh = max(anh_en.shape[0], ac.shape[0])
+            pad = lambda im: np.pad(im, ((0, hh - im.shape[0]), (0, 0), (0, 0)))
+            anh_en = np.hstack([pad(anh_en), np.zeros((hh, 12, 3), np.uint8), pad(ac)])
+    return en, hop_en, anh_en
+
+
+def gop_trung(ra: list[dict]) -> list[dict]:
+    """Một dòng bị nối thành hai (chữ phóng to / trượt vào lúc xuất hiện làm hộp đổi nhanh): cùng chữ (≥ 80 %),
+    thời gian chồng hoặc nối tiếp (≤ 0,4 s), hộp chồng nhau → gộp thành một dòng di chuyển (vết nối theo thời gian)."""
+    ra = sorted(ra, key=lambda d: d["tu"])
+    i = 0
+    while i < len(ra):
+        a = ra[i]
+        j = i + 1
+        while j < len(ra):
+            b = ra[j]
+            h, g = a["hop"], b["hop"]
+            chong = min(h[2], g[2]) - max(h[0], g[0]) > .5 * min(h[2] - h[0], g[2] - g[0]) and \
+                min(h[3], g[3]) - max(h[1], g[1]) > .4 * min(h[3] - h[1], g[3] - g[1])
+            if b["tu"] <= a["den"] + .4 and chong and _giong(a["en"].replace(" ", ""), b["en"].replace(" ", "")) >= .8:
+                vet = {x[0]: x for x in a["vet"]}
+                for x in b["vet"]:
+                    vet.setdefault(x[0], x)
+                dai = max((a, b), key=lambda d: len(d["vet"]))
+                a.update({"tu": min(a["tu"], b["tu"]), "den": max(a["den"], b["den"]), "vet": sorted(vet.values()),
+                          "di_chuyen": True, "hop": dai["hop"], "cao_chu": dai["cao_chu"],
+                          "en": dai["en"], "_anh": dai.get("_anh") if dai.get("_anh") is not None else a.get("_anh")})
+                del ra[j]
+            else:
+                j += 1
+        i += 1
     return ra
 
 

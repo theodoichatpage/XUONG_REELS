@@ -43,7 +43,10 @@ Việc cần làm:
 4. Viết lời bình đọc bằng tiếng Việt và đánh dấu khoảng bảo vệ âm thanh nguồn. Áp dụng skill bên dưới.
    - Chọn mốc theo clip hiện tại; mốc trong JSON mẫu chỉ minh họa cấu trúc.
    - "giu_tieng_goc": danh sách các đoạn cần tránh lời đọc, mỗi mục có "tu", "den".
-   - "loi_binh_vi": tối đa ba đoạn có "tu", "den", "vi". Mỗi câu phải đọc vừa khoảng đã chọn.
+   - "loi_binh_vi": ĐÚNG HAI đoạn có "tu", "den", "vi", viết theo nội dung clip này:
+     (1) câu MỞ ngay đầu clip (bắt đầu 0–1 giây, ~6–10 âm tiết): câu hỏi / lời mời thử gắn tình huống của clip;
+     (2) câu KẾT ở cuối, kết thúc trước nút Theo dõi (khoảng 3 giây trước khi hết video), ~8–11 âm tiết:
+     hỏi người xem trả lời và mời theo dõi kênh {ten_kenh}. Không đọc lại phụ đề, không nói đáp án trước.
 5. "dang_bai": cho mỗi thứ tiếng en, ja, ko, th, vi: "tieu_de" (≤ 80 ký tự), "mo_ta" (2–3 câu, có góc nhìn cá nhân
    và câu kêu gọi theo dõi kênh {ten_kenh}), "hashtag" (5–8 thẻ).
 
@@ -58,7 +61,7 @@ Trả lời bằng ĐÚNG MỘT khối ```json``` (không giải thích thêm), 
  "binh_luan": [{{"tu": 3.0, "den": 6.5, "en": "I used to do this too — big mistake.", "ja": "…", "ko": "…",
                 "th": "…", "vi": "Mình từng làm vậy — sai to luôn."}}],
  "giu_tieng_goc": [],
- "loi_binh_vi": [{{"tu": 0, "den": 2.1, "vi": "…"}}],
+ "loi_binh_vi": [{{"tu": 0.1, "den": 2.0, "vi": "…"}}, {{"tu": 9.0, "den": 11.4, "vi": "… Theo dõi {ten_kenh} nhé."}}],
  "dang_bai": {{"en": {{"tieu_de": "…", "mo_ta": "…", "hashtag": ["#…"]}}, "ja": {{}}, "ko": {{}}, "th": {{}}, "vi": {{}}}}}}
 ```
 Phải đủ {so_dong} dòng: {ds_id}.
@@ -139,6 +142,32 @@ def tim_json(chu: str) -> dict | None:
     return None
 
 
+def thieu_ban_dich(dong, kq, ngon_ngu):
+    """Nhận cả dữ liệu cũ từng được tự điền EN và báo thiếu bản dịch trước khi xuất."""
+    import re
+    ky_tu = {"ko": r"[가-힣ᄀ-ᇿㄱ-ㆎ]", "ja": r"[ぁ-ヿ㐀-鿿]", "th": r"[ก-๛]"}
+    ban = kq.get("ban", {})
+    bo = set(kq.get("bo", ())) | set(kq.get("ten_kenh", ()))
+    loi = []
+    for d in dong:
+        if d["id"] in bo:
+            continue
+        ca = ban.get(d["id"], {})
+        en = str(ca.get("en") or d["en"]).strip()
+        # Số, công thức và đơn vị ngắn có thể dùng chung.
+        can_dich = bool(re.search(r"[A-Za-z]{2,}", en)) and not re.fullmatch(
+            r"(?i)[\d\W]*(?:CM|MM|KG|MIN|AM|PM)[\d\W]*", en)
+        if not can_dich:
+            continue
+        for ng in ngon_ngu:
+            if ng == "en":
+                continue
+            s = str(ca.get(ng) or "").strip()
+            if not s or (ng in ky_tu and any(c.isalpha() for c in s) and not re.search(ky_tu[ng], s)):
+                loi.append(f"{d['id']} / {ng.upper()}")
+    return loi
+
+
 def doc_tra_loi(chu_hay_dict, dong: list[dict], thoi_luong: float) -> tuple[dict, list[str]]:
     """→ (kết quả đã chuẩn hóa, lỗi). Kết quả: {ban{id:{ng:chu}}, ten_kenh[ids], bo[ids], phong_to, binh_luan,
     dang_bai}. Thiếu dòng / thứ tiếng thì dùng tiếng Anh và báo trong lỗi (vẫn dùng được)."""
@@ -160,7 +189,7 @@ def doc_tra_loi(chu_hay_dict, dong: list[dict], thoi_luong: float) -> tuple[dict
                 s = str(e.get(ng) or "").strip()
                 if not s and e:
                     loi.append(f"{x['id']} thiếu {ng}")
-                r[ng] = s or en
+                r[ng] = s
         ban[x["id"]] = r
         if e.get("ten_kenh"):
             kenh.append(x["id"])
@@ -203,8 +232,11 @@ def doc_tra_loi(chu_hay_dict, dong: list[dict], thoi_luong: float) -> tuple[dict
             e = {"tu": a, "den": b}
             if co_chu:
                 chu = str(item.get("vi") or "").strip()
-                if not chu or b > thoi_luong - .7 or b - a < 1.0:
+                if not chu or a > thoi_luong - 1.5:
                     continue
+                b = min(b, thoi_luong - .7)          # câu kết sát cuối: kẹp lại, Xưởng xếp lại khi phối
+                if b - a < .8:
+                    a = max(0.0, b - 1.2)
                 e["vi"] = chu
             ra.append(e)
         return sorted(ra, key=lambda item: item["tu"])
@@ -212,10 +244,10 @@ def doc_tra_loi(chu_hay_dict, dong: list[dict], thoi_luong: float) -> tuple[dict
     giu_tieng_goc = khoang(d.get("giu_tieng_goc"))
     loi_binh_vi = []
     for item in khoang(d.get("loi_binh_vi"), co_chu=True):
-        if any(item["tu"] < h["den"] and h["tu"] < item["den"] for h in giu_tieng_goc + loi_binh_vi):
-            loi.append("Bỏ lời bình VI chồng đoạn tiếng gốc hoặc lời bình khác.")
-            continue
+        # Không bỏ câu chồng đoạn giữ tiếng: Xưởng xếp lại khi phối (loi_binh.moc_doc), câu mở + kết là bắt buộc.
         loi_binh_vi.append(item)
+    if len(loi_binh_vi) < 2:
+        loi.append(f"loi_binh_vi có {len(loi_binh_vi)} câu; cần đúng 2 (mở + kết).")
     db = d.get("dang_bai") if isinstance(d.get("dang_bai"), dict) else {}
     return {"ban": ban, "ten_kenh": kenh, "bo": bo, "phong_to": pt[:4], "binh_luan": bl[:6], "dang_bai": db, "loi_binh_vi": loi_binh_vi[:3], "giu_tieng_goc": giu_tieng_goc}, loi
 

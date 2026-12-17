@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -61,22 +62,67 @@ def tim_python() -> Path:
     raise LoiNguoiDung("Chưa tìm thấy Python có VieNeu. Kiểm tra cấu hình VieNeu của Xưởng.")
 
 
-def moc_doc(kq: dict, toc: float, dai: float, diem_lap: float | None = None):
-    """Đổi mốc nguồn sang timeline xuất rồi kiểm lại đoạn bảo vệ."""
+def am_tiet(chu: str) -> int:
+    return max(1, len(re.findall(r"\w+", doc_tts(chu))))
+
+
+def _tru(khoang: list, cat: list) -> list:
+    """Bỏ các đoạn `cat` khỏi danh sách khoảng."""
+    ra = []
+    for a, b in khoang:
+        doan = [(a, b)]
+        for x, y in cat:
+            doan = [p for u, v in doan for p in ((u, min(v, x)), (max(u, y), v)) if p[1] - p[0] > .05]
+        ra += doan
+    return ra
+
+
+def moc_doc(kq: dict, toc: float, dai: float, diem_lap: float | None = None, t_bam: float | None = None):
+    """Xếp lời bình VI trên timeline xuất: luôn một câu MỞ đầu clip và một câu KẾT trước tiếng ting / đuôi lặp.
+
+    Ưu tiên khoảng Codex chọn khi nó nằm trong chỗ trống; không vừa thì dời vào chỗ trống gần nhất; vẫn không có chỗ
+    thì câu bắt buộc thắng đoạn giữ tiếng gốc (đoạn đó bị cắt bớt, ghi vào báo cáo). Đuôi lặp + 10 khung sạch luôn
+    được giữ. Trước 1.2.0 câu chạm đoạn giữ tiếng bị bỏ, nên bản VI hay mất câu kết."""
     ket = max(0.0, min(dai - DUOI_SACH, diem_lap if diem_lap is not None else dai))
-    bao_ve = [(ket, dai)]
-    for m in kq.get("giu_tieng_goc", []):
-        a, b = max(0, m["tu"] / toc), min(dai, m["den"] / toc)
-        if a < b:
-            bao_ve.append((a, b))
+    if t_bam is not None:
+        ket = max(0.0, min(ket, t_bam - .12))
+    duoi = (ket, dai)
+    giu = sorted((max(0, m["tu"] / toc), min(dai, m["den"] / toc)) for m in kq.get("giu_tieng_goc", []))
+    giu = [(a, b) for a, b in giu if b - a > .05]
+    cau = sorted(kq.get("loi_binh_vi", []), key=lambda m: m["tu"])
     doan = []
-    for m in kq.get("loi_binh_vi", []):
-        a, b = max(0, m["tu"] / toc), min(ket, m["den"] / toc)
-        if b - a < 2 * DEM + .5 or any(a < y and b > x for x, y in bao_ve):
-            continue
-        if doan and a < doan[-1]["den"]:
-            continue
-        doan.append({"tu": a, "den": b, "vi": m["vi"]})
+    if cau:
+        trong = _tru([(DEM, ket)], giu)
+
+        def can(m):
+            return min(3.6, max(1.2, (m["den"] - m["tu"]) / toc, am_tiet(m["vi"]) / 4.5 + .3))
+
+        mo, cuoi = cau[0], (cau[-1] if len(cau) > 1 else None)
+        d_mo = can(mo)
+        han_mo = max(3.0, .25 * dai)
+        a0, b0 = max(DEM, mo["tu"] / toc), min(ket, mo["den"] / toc)
+        o = next(((x, y) for x, y in trong if x <= a0 and b0 <= y and b0 - a0 >= 1.0 and a0 <= han_mo), None)
+        if o:
+            khoang_mo = (a0, b0)
+        else:
+            o = next(((x, y) for x, y in trong if y - x >= min(d_mo, 1.6) and x <= han_mo), None)
+            khoang_mo = (o[0], min(o[1], o[0] + d_mo)) if o else (DEM, min(ket, DEM + d_mo))
+        doan.append({"tu": khoang_mo[0], "den": khoang_mo[1], "vi": mo["vi"], "vai": "mo"})
+        if cuoi is not None:
+            d_c = can(cuoi)
+            a1, b1 = cuoi["tu"] / toc, min(ket, cuoi["den"] / toc)
+            trong2 = [(max(x, khoang_mo[1] + .4), y) for x, y in trong if y > khoang_mo[1] + .4]
+            o = next(((x, y) for x, y in reversed(trong2) if x <= a1 and b1 <= y and b1 - a1 >= 1.0
+                      and b1 >= ket - max(4.0, .3 * dai)), None)
+            if o:
+                khoang_ket = (a1, b1)
+            else:
+                o = next(((x, y) for x, y in reversed(trong2) if y - x >= min(d_c, 1.6)
+                          and y >= ket - max(4.0, .3 * dai)), None)
+                khoang_ket = (max(o[0], o[1] - d_c), o[1]) if o else (max(khoang_mo[1] + .4, ket - d_c), ket)
+            if khoang_ket[1] - khoang_ket[0] >= .8:
+                doan.append({"tu": khoang_ket[0], "den": khoang_ket[1], "vi": cuoi["vi"], "vai": "ket"})
+    bao_ve = [duoi] + _tru(giu, [(m["tu"] - DEM, m["den"] + DEM) for m in doan])
     return doan, bao_ve
 
 
@@ -131,9 +177,9 @@ def _tieng_goc(v: Video, toc: float, dai: float, thu: Path) -> np.ndarray:
 
 
 def phoi(v: Video, nen: Path, kq: dict, toc: float, dai: float, thu: Path,
-         ctx: NguCanh, diem_lap: float | None = None) -> tuple[Path, dict]:
+         ctx: NguCanh, diem_lap: float | None = None, t_bam: float | None = None) -> tuple[Path, dict]:
     """Phối riêng bản VI. Các khoảng bảo vệ dùng tiếng từ nguồn."""
-    doan, bao_ve = moc_doc(kq, toc, dai, diem_lap)
+    doan, bao_ve = moc_doc(kq, toc, dai, diem_lap, t_bam)
     report = {"giong": "Hải Đăng", "doan": [], "giu_tieng_goc": bao_ve}
     if not kq.get("giu_tieng_goc") and not kq.get("loi_binh_vi"):
         return nen, report
@@ -153,7 +199,7 @@ def phoi(v: Video, nen: Path, kq: dict, toc: float, dai: float, thu: Path,
     mix *= 1-bao[:, None]
     mix += goc * bao[:, None]
 
-    for m, tep in zip(doan, _doc(doan, thu, ctx) if doan else []):
+    for k_doan, (m, tep) in enumerate(zip(doan, _doc(doan, thu, ctx) if doan else [])):
         ctx.kiem_huy()
         x = _doc_mono(tep)
         if not len(x) or not np.isfinite(x).all() or np.max(np.abs(x)) < .001:
@@ -163,9 +209,20 @@ def phoi(v: Video, nen: Path, kq: dict, toc: float, dai: float, thu: Path,
         x = x[max(0, idx[0]-round(.06*SR)):idx[-1]+round(.1*SR)+1]
         a, end = round((m["tu"]+DEM)*SR), round((m["den"]-DEM)*SR)
         room = end-a
+        if len(x) > room * 1.2:
+            # Câu bắt buộc dài hơn chỗ: nới khoảng (câu kết lùi về trước, câu mở kéo dài) thay vì bỏ câu.
+            them = round(len(x) / 1.2) - room
+            if m.get("vai") == "ket":
+                truoc = doan[k_doan - 1]["den"] + .3 if k_doan else DEM
+                a = max(round(truoc * SR), a - them)
+            else:
+                sau = doan[k_doan + 1]["tu"] - .3 if k_doan + 1 < len(doan) else m["den"] + 1.5
+                end = min(round(sau * SR), end + them)
+            room = end - a
+            m = {**m, "tu": a / SR - DEM, "den": end / SR + DEM}
         if len(x) > room:
             ratio = len(x)/room * 1.015
-            if ratio > 1.22:
+            if ratio > 1.4:
                 ctx.log(f"Lời bình VI ở {m['tu']:.2f}s dài hơn chỗ trống; đã bỏ đoạn.")
                 continue
             temp = tep.with_suffix(".trim.wav")
@@ -185,7 +242,7 @@ def phoi(v: Video, nen: Path, kq: dict, toc: float, dai: float, thu: Path,
         mix[l:a] *= np.linspace(1,.5,a-l,endpoint=False)[:, None]
         mix[a:b] = .5*mix[a:b] + x[:, None]
         mix[b:r] *= np.linspace(.5,1,r-b,endpoint=False)[:, None]
-        report["doan"].append({"tu": round(a/SR,3), "den": round(b/SR,3), "vi": m["vi"]})
+        report["doan"].append({"tu": round(a/SR,3), "den": round(b/SR,3), "vi": m["vi"], "vai": m.get("vai")})
 
     tep_ra = thu / "vieneu_phoi_vi.wav"
     ghi_wav(np.clip(mix,-1,1), tep_ra)

@@ -54,6 +54,79 @@ def xoa_dong(fr: np.ndarray, d: dict, hop) -> bool:
     return True
 
 
+def hop_xoa_muc(d, hop):
+    """OCR có thể chỉ đọc nửa dòng. Nới vùng xóa theo vết cùng hàng và cùng lề."""
+    x0,y0,x1,y1 = hop
+    h = max(1, y1-y0)
+    for _,l,t,r,b in d.get("vet") or ():
+        if abs(t-y0) <= .28*h and abs(b-y1) <= .28*h:
+            if abs(l-hop[0]) <= .5*h:
+                x1=max(x1,r)
+            if abs(r-hop[2]) <= .5*h:
+                x0=min(x0,l)
+    return x0,y0,x1,y1
+
+
+def mau_chu_di_dong(video, dong, cb):
+    """Lấy mẫu mực của dòng di động từ chính khung OCR, tránh học họa tiết nền."""
+    ds = [d for d in dong if d.get("vet")]
+    if not ds:
+        return {}
+    cap = cv2.VideoCapture(str(video.path))
+    mau = {}
+    try:
+        for d in ds:
+            vet = d["vet"]
+            t, *hop = vet[len(vet)//2]
+            cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
+            ok, frame = cap.read()
+            if not ok:
+                continue
+            x, y, r, b = map(round, hop)
+            crop = frame[max(0,y):max(0,b),max(0,x):max(0,r)]
+            if crop.size == 0:
+                continue
+            ref = cb.mat_na_chu(cv2.cvtColor(crop,cv2.COLOR_BGR2RGB),d["mau_chu"],d["mau_nen"]).astype(np.uint8)
+            if .04 <= ref.mean() <= .65:
+                mau[d["id"]] = ref
+    finally:
+        cap.release()
+    theo_ten = {d["en"].casefold(): mau[d["id"]] for d in ds if d["id"] in mau and d.get("ten_kenh")}
+    for d in ds:
+        if d.get("ten_kenh") and d["id"] not in mau and d["en"].casefold() in theo_ten:
+            mau[d["id"]] = theo_ten[d["en"].casefold()]
+    return mau
+
+
+def bam_dong_chu(frame, d, hop, mau, cb):
+    """Tinh chỉnh tọa độ cục bộ từng khung. Chỉ thay khi dấu mực cũ thực sự còn thấy."""
+    if mau is None:
+        return None
+    H,W = frame.shape[:2]
+    x,y,r,b = map(round, hop)
+    px = max(18, (r-x)//5)
+    py = max(22, 2*(b-y))
+    x0,y0,x1,y1 = max(0,x-px),max(0,y-py),min(W,r+px),min(H,b+py)
+    if x1 <= x0 or y1 <= y0:
+        return None
+    a = cb.mat_na_chu(frame[y0:y1,x0:x1],d["mau_chu"],d["mau_nen"]).astype(np.uint8)
+    best = (0.60, None)
+    sizes = {(mau.shape[1], mau.shape[0]), (max(3,r-x), max(3,b-y))}
+    for scale in (.94,1.00,1.06):
+        for cao in (-2,0,2):
+            sizes.add((max(3,round(mau.shape[1]*scale)),max(3,mau.shape[0]+cao)))
+    for w1,h1 in sorted(sizes):
+        if w1>a.shape[1] or h1>a.shape[0]:
+            continue
+        ref=cv2.resize(mau,(w1,h1),interpolation=cv2.INTER_NEAREST)
+        if not 0 < ref.mean() < 1:
+            continue
+        _,score,_,(tx,ty)=cv2.minMaxLoc(cv2.matchTemplate(a,ref,cv2.TM_CCOEFF_NORMED))
+        if score>best[0]:
+            best=(score,(x0+tx,y0+ty,x0+tx+w1,y0+ty+h1))
+    return best[1]
+
+
 # ============================================================ phong cách
 def o_pixel(rong: int) -> int:
     return max(3, int(round(rong / 180)))
@@ -218,7 +291,7 @@ def ve_follow(out, i, khoang, ngon, ten_kenh, nho) -> bool:
 def chu_dich(d: dict, ngon: str, ban: dict, ten_kenh: str) -> str:
     if d.get("ten_kenh") and ten_kenh:
         return ("@" if d["en"].strip().startswith("@") else "") + ten_kenh.upper().replace(" ", "")
-    chu = str((ban.get(d["id"]) or {}).get(ngon) or d["en"])
+    chu = str((ban.get(d["id"]) or {}).get(ngon) or (d["en"] if ngon == "en" or not re.search(r"[A-Za-z]{2,}", d["en"]) else ""))
     if "\n" in chu and (d["hop"][3] - d["hop"][1]) < 1.8 * max(1, d.get("cao_chu") or 1) / 0.72:
         chu = chu.split("\n")[0].strip()      # hộp gốc chỉ một dòng: dòng thêm (vd "≈ 21°C") là chữ khác, không vẽ ở đây
     # Độ F trong công thức vẫn là đơn vị của phép tính. Chỉ đổi nhãn nhiệt độ độc lập.
@@ -230,51 +303,156 @@ def chu_dich(d: dict, ngon: str, ban: dict, ten_kenh: str) -> str:
     return chu
 
 
+def do_truoc(v: Video, dong: list[dict], CB) -> dict[str, dict]:
+    """Đo thân chữ từng dòng TRƯỚC khi dựng, ở 25 / 50 / 75 % thời gian hiện (khung đầu thường là lúc chữ đang nảy vào
+    hoặc cảnh đang lia → đo sai), lấy lần đo gần trung vị. Dòng tên kênh để vòng dựng tự đo theo chỗ bám."""
+    ra: dict[str, dict] = {}
+    cap = cv2.VideoCapture(str(v.path))
+    try:
+        for d in dong:
+            if d.get("ten_kenh"):
+                continue
+            lan = []
+            for w in (.25, .5, .75):
+                t = d["tu"] + w * (d["den"] - d["tu"])
+                hop = hop_luc(d, t)
+                if hop is None:
+                    continue
+                cap.set(cv2.CAP_PROP_POS_FRAMES, min(int(t * v.fps), max(0, int(v.thoi_luong * v.fps) - 1)))
+                ok, f = cap.read()
+                if not ok:
+                    continue
+                m = CB.do_dong(f[:, :, ::-1], d, hop)
+                if m and m["than"] >= 4:
+                    lan.append({**m, "hop_do": [float(x) for x in hop]})
+            if lan:
+                giua = float(np.median([m["than"] for m in lan]))
+                ra[d["id"]] = min(lan, key=lambda m: abs(m["than"] - giua))
+    finally:
+        cap.release()
+    return ra
+
+
+def khung_nguon(j: int, toc: float, fps_nguon: float, fps_ra: float = FPS_XUAT) -> int:
+    """Khung ra j (24 fps CFR) lấy khung nguồn theo mốc thời gian j·tốc/24 — nguồn 20 fps lặp khung, 30 fps bỏ khung."""
+    return int(j * toc * fps_nguon / fps_ra + .5)
+
+
+def so_khung_ra(dai: float, toc: float, fps_ra: float = FPS_XUAT) -> int:
+    return max(1, int(round(dai / toc * fps_ra)))
+
+
+def _giong_en(d: dict) -> bool:
+    """Chữ Codex sửa cho EN vẫn là chữ đang có trên hình → bản EN giữ nguyên điểm ảnh gốc."""
+    from .doc_chu import _giong
+    return _giong(re.sub(r"\W", "", str(d.get("en", ""))).upper(), re.sub(r"\W", "", str(d.get("en_ocr", d.get("en", "")))).upper()) >= .8
+
+
 def dung(v: Video, dong: list[dict], ban: dict, ra: dict, ctx: NguCanh, phong_cach: str = "goc",
          toc_do: float = 1.25, phong_to: list | None = None, binh_luan: list | None = None, ten_kenh: str = "",
          follow: bool = True, t_den: float | None = None) -> dict:
-    """ra = {ngôn ngữ: đường dẫn MP4 hình (chưa tiếng)}. Trả thống kê."""
+    """ra = {ngôn ngữ: đường dẫn MP4 hình (chưa tiếng)}. Luôn xuất 24 fps CFR theo mốc thời gian, kể cả nguồn dưới
+    24 fps; ở 1× thời lượng giữ nguyên. Chữ dịch vẽ bằng XFVN Bynex, thân chữ đo từ khung nguồn. Trả thống kê."""
+    from . import chu_bynex as CB
     VC.dat_font_pixel(phong_cach == "pixel")
     ngan = min(v.rong, v.cao)
-    giu_khung = phong_cach == "goc" and toc_do == 1
     k = 1 if phong_cach == "goc" else 1080 / ngan
     W, H = (v.rong, v.cao) if k == 1 else (int(round(v.rong*k))//2*2, int(round(v.cao*k))//2*2)
-    fps = min(FPS_XUAT, v.fps)          # mọi bản xuất 24 hình/giây CFR, lấy khung theo mốc thời gian
+    fps = FPS_XUAT
     ke_z = ke_phong_to(phong_to or [], dong, v)
     ke_bl = ke_binh_luan(binh_luan or [], dong, k, H)
     dai = min(t_den, v.thoi_luong) if t_den else v.thoi_luong
-    n_ra = max(1, int(dai / toc_do * fps))
-    khoang = (0, 0)
-    if follow:
-        # Format duration can include audio beyond the last decoded video frame.
-        ctx.tien_do(0, "Đếm khung hình để đặt nút Theo dõi")
-        so_khung = 0
-        for f, _ in DocKhung(v, rong=32):
-            if so_khung >= n_ra and (not giu_khung or t_den is not None):
-                break
-            if f >= int(round(so_khung * toc_do * v.fps / fps)):
-                so_khung += 1
-            if f % 30 == 0:
-                ctx.kiem_huy()
-        khoang = khoang_follow(so_khung, fps)
+    n_ra = so_khung_ra(dai, toc_do, fps)
+    khoang = khoang_follow(n_ra, fps) if follow else (0, 0)
     tk = {"khung": 0, "dong_xoa": 0, "khung_zoom": 0, "khung_binh_luan": 0, "khung_follow": 0, "rong": W, "cao": H,
-          "fps": fps, "khung_bam_follow": khung_bam_follow(khoang), "phong_to": ke_z, "binh_luan": ke_bl}
-    anh = {}            # (id dòng, ngôn ngữ, kích thước) → ảnh chữ
-    tk["kich_thuoc_chu_goc"] = {}
+          "fps": fps, "fps_nguon": v.fps, "khung_bam_follow": khung_bam_follow(khoang), "phong_to": ke_z,
+          "binh_luan": ke_bl, "chu": {}, "khung_lap_nguon": 0}
+    do_cache = do_truoc(v, dong, CB)
+    mau_kenh = mau_chu_di_dong(v, dong, CB)
+    tk["khung_bam_ten_kenh"] = 0
+    anh = {}
     khung_dau = None
     ve_lai = False
     da_roi_canh_dau = False
     nho = {}
+    giu_en = {d["id"]: (not d.get("ten_kenh")) and _giong_en(d) for d in dong}
     ghi = {ng: GhiVideo(p, W, H, fps) for ng, p in ra.items()}
+
+    def khong_gian(d, hop, hien):
+        """Chừa không gian ngang cho các cụm cùng dòng, dọc cho các dòng trên và dưới."""
+        x0, y0, x1, y1 = hop
+        cx = (x0 + x1) / 2
+        cy = (y0 + y1) / 2
+        h = y1 - y0
+        left, right = 0.0, float(v.rong)
+        cho_xuong_dong = True
+        for dong_khac, hop_khac in hien:
+            if dong_khac is d:
+                continue
+            a, b, c, e = hop_khac
+            chong_ngang = min(x1, c) - max(x0, a) > .3 * min(x1 - x0, c - a)
+            if not chong_ngang and abs((b + e) / 2 - cy) < .55 * max(h, e - b):
+                # hàng xóm hai bên (hộp chồng nhau theo chiều ngang thì không tính)
+                if (a + c) / 2 < cx:
+                    left = max(left, (c + x0) / 2)
+                else:
+                    right = min(right, (x1 + a) / 2)
+            if a < x1 + .08 * v.rong and x0 - .08 * v.rong < c and b - y1 < 1.8 * h and y0 - e < 1.8 * h:
+                cho_xuong_dong = False
+        return left, right, cho_xuong_dong
+
+    def ve_ban(ng, base, hien, t, j):
+        out = base.copy()
+        for d, hop in hien:
+            if ng == "en" and giu_en[d["id"]]:
+                continue
+            do = do_cache.get(d["id"])
+            bw = (hop[2] - hop[0]) * k
+            hop_do = do["hop_do"] if do else d["hop"]
+            bh_goc = max(1, hop_do[3] - hop_do[1])
+            he = (hop[3] - hop[1]) / bh_goc
+            than = (do["than"] if do else d["cao_chu"]) * he * k
+            if d.get("ten_kenh") and mau_kenh.get(d["id"]) is not None:
+                than = max(5, .72 * (hop[3] - hop[1]) * k)
+            kieu = CB.chon_kieu(ng, do)
+            hoa = do["hoa"] if do else True
+            cx = (hop[0] + hop[2]) / 2 * k
+            left, right, cho_xuong_dong = khong_gian(d, hop, hien)
+            rong_max = max(8, int(min(W * .94, max(bw * 1.25, bw + .16 * W), 2 * min(cx - left*k, right*k - cx) - 8)))
+            so_dong = 2 if cho_xuong_dong and not d.get("ten_kenh") else 1
+            key = (d["id"], ng, round(than), rong_max, so_dong)
+            if key not in anh:
+                mau_v = (do or {}).get("mau_vien") or d["mau_nen"]
+                vien = (do or {}).get("vien") or (1 if do and do.get("mau_vien") else 0)
+                anh[key] = CB.anh_chu(chu_dich(d, ng, ban, ten_kenh), ng, than, kieu, hoa, d["mau_chu"], mau_v,
+                                      max(0, round(vien * k)), rong_max, so_dong)
+                tk["chu"].setdefault(d["id"], {"en_nguon": d["en"], "than_nguon": do["than"] if do else None,
+                                               "nguon_hoa": hoa, "ti_le_net_nguon": (do or {}).get("ti_le_net"),
+                                               "vien_nguon": (do or {}).get("vien")})[ng] = anh[key][1]
+            im, mo = anh[key]
+            if not mo:
+                continue
+            cy = ((do["tam_y"] - hop_do[1]) * he + hop[1]) * k if do and not d.get("ten_kenh") else (hop[1] + hop[3]) / 2 * k
+            # nhiều dòng: dòng đầu đứng đúng chỗ chữ gốc, các dòng sau nở xuống (chỉ khi bên dưới trống)
+            neo = mo.get("tam_dong_dau", mo["tam_than"]) if mo.get("so_dong", 1) > 1 else mo["tam_than"]
+            VC.dan(out, im, cx, cy + (im.shape[0] / 2 - neo))
+        out = ap_zoom(out, zoom_luc(t, ke_z), k)
+        if follow and ve_follow(out, j, khoang, ng, ten_kenh, nho):
+            tk["khung_follow"] += ng == next(iter(ghi))
+        elif ve_binh_luan(out, t, ke_bl, ng, ten_kenh, nho):
+            tk["khung_binh_luan"] += ng == next(iter(ghi))
+        return out
+
     try:
         j = 0
+        nen_cuoi = None
         for f, fr0 in DocKhung(v):
-            if j >= n_ra and (not giu_khung or t_den is not None):
+            if j >= n_ra:
                 break
-            t = f / v.fps
-            if f < int(round(j * toc_do * v.fps / fps)):
+            if f < khung_nguon(j, toc_do, v.fps, fps):
                 continue
             ctx.kiem_huy()
+            t = f / v.fps
             mau_khung = cv2.resize(fr0, (64, 64), interpolation=cv2.INTER_AREA).astype(np.int16)
             if khung_dau is None:
                 khung_dau = mau_khung
@@ -284,55 +462,69 @@ def dung(v: Video, dong: list[dict], ban: dict, ra: dict, ctx: NguCanh, phong_ca
                 if not ve_lai and sai_khung_dau < 2.5:
                     ve_lai = True
                     tk["bat_dau_lap"] = j / fps
-            fr = fr0.copy()
+            fr, fr_en = fr0.copy(), fr0.copy()
             hien = []
             for d in dong:
                 hop = hop_luc(d, t)
-                if hop is not None and xoa_dong(fr, d, hop):
+                ngoai_moc = hop is None
+                if ngoai_moc:
+                    if t < d["tu"] - .65 or t > d["den"] + .5:
+                        continue
+                    hop = hop_luc(d, min(d["den"], max(d["tu"], t)))
+                    if hop is None:
+                        continue
+                hop_ocr = hop
+                if ngoai_moc or d.get("ten_kenh") or d.get("di_chuyen"):
+                    bam = bam_dong_chu(fr0, d, hop, mau_kenh.get(d["id"]), CB)
+                    if bam is not None:
+                        hop = bam
+                    elif ngoai_moc or d.get("ten_kenh"):
+                        continue
+                if d["id"] not in do_cache:
+                    m = CB.do_dong(fr0, d, hop)
+                    if m and m["than"] >= 4:
+                        do_cache[d["id"]] = {**m, "hop_do": list(hop)}
+                vung_xoa = hop if d.get("ten_kenh") else hop_xoa_muc(d, hop_ocr)
+                if not d.get("ten_kenh") and abs(hop[1] - hop_ocr[1]) > .4 * (hop_ocr[3] - hop_ocr[1]):
+                    vung_xoa = hop
+                if xoa_dong(fr, d, vung_xoa):
                     hien.append((d, hop))
                     tk["dong_xoa"] += 1
-            nen = fr if k == 1 else cv2.resize(fr, (W, H), interpolation=cv2.INTER_CUBIC if k > 1 else cv2.INTER_AREA)
-            nen = loc(nen, phong_cach)
-            z = zoom_luc(t, ke_z)
-            tk["khung_zoom"] += int(z is not None and z[0] > 1.001)
+                    tk["khung_bam_ten_kenh"] += bool(d.get("ten_kenh"))
+                    if not giu_en[d["id"]]:
+                        xoa_dong(fr_en, d, vung_xoa)
+            bases = {}
+            for ng in ghi:
+                src = fr_en if ng == "en" else fr
+                nen = src if k == 1 else cv2.resize(src, (W, H), interpolation=cv2.INTER_CUBIC if k > 1 else cv2.INTER_AREA)
+                bases[ng] = loc(nen, phong_cach)
+            nen_cuoi = (bases, hien, t)
+            lan = 0
+            while j < n_ra and khung_nguon(j, toc_do, v.fps, fps) <= f:
+                tj = j * toc_do / fps
+                z = zoom_luc(tj, ke_z)
+                tk["khung_zoom"] += int(z is not None and z[0] > 1.001)
+                for ng, g in ghi.items():
+                    g.ghi(ve_ban(ng, bases[ng], hien, tj, j))
+                tk["khung"] += 1
+                tk["khung_lap_nguon"] += lan > 0
+                lan += 1
+                j += 1
+                if j % 10 == 0:
+                    ctx.tien_do(j / n_ra, f"Dựng khung {j}/{n_ra}")
+        while j < n_ra and nen_cuoi:              # nguồn hết khung sớm hơn thời lượng ghi trong tệp
+            bases, hien, _ = nen_cuoi
             for ng, g in ghi.items():
-                out = nen.copy()
-                for d, hop in hien:
-                    bw = (hop[2] - hop[0]) * k
-                    bh = (hop[3] - hop[1]) * k
-                    bh_goc = max(1, d["hop"][3] - d["hop"][1])
-                    cao_net = max(8, round(d["cao_chu"] * bh / bh_goc))
-                    key = (d["id"], ng, round(bw / 4), cao_net)
-                    if key not in anh:
-                        rong_max = max(8, round(bw)) if giu_khung else int(min(W * 0.94, max(bw * 1.35, bw + 0.18 * W)))
-                        mau_v = d["mau_nen"]
-                        anh[key] = VC.anh_chu(chu_dich(d, ng, ban, ten_kenh), ng, cao_net,
-                                              d["mau_chu"], mau_v, rong_max, vien=max(1, int(2 * k)))
-                    im = anh[key]
-                    if giu_khung:
-                        scale = min(1, (bw+4)/im.shape[1], (bh+4)/im.shape[0])
-                        if scale < 1:
-                            im = cv2.resize(im, (max(1,round(im.shape[1]*scale)),
-                                                max(1,round(im.shape[0]*scale))), interpolation=cv2.INTER_AREA)
-                            anh[key] = im
-                    tk["kich_thuoc_chu_goc"].setdefault(d["id"], [round(bw), round(bh)])
-                    cx = (hop[0] + hop[2]) / 2 * k
-                    VC.dan(out, im, cx, (hop[1] + hop[3]) / 2 * k)
-                out = ap_zoom(out, z, k)
-                if follow and ve_follow(out, j, khoang, ng, ten_kenh, nho):
-                    tk["khung_follow"] += ng == next(iter(ghi))
-                elif ve_binh_luan(out, t, ke_bl, ng, ten_kenh, nho):
-                    tk["khung_binh_luan"] += ng == next(iter(ghi))
-                g.ghi(out)
+                g.ghi(ve_ban(ng, bases[ng], hien, j * toc_do / fps, j))
             tk["khung"] += 1
+            tk["khung_lap_nguon"] += 1
             j += 1
-            if j % 10 == 0:
-                ctx.tien_do(j / n_ra, f"Dựng khung {j}/{n_ra}")
         for g in ghi.values():
             g.xong()
     except BaseException:
         for g in ghi.values():
             g.huy()
         raise
-    tk["thoi_luong_ra"] = round(tk["khung"] / fps, 2)
+    tk["thoi_luong_ra"] = round(tk["khung"] / fps, 3)
+    tk["do_dong_nguon"] = do_cache
     return tk

@@ -19,3 +19,8 @@ description: Viết lời bình tiếng Việt cho VieNeu trong Xưởng Reels, 
 - Tên kênh đọc theo bảng `loi_binh.PHAT_AM` (Pivolto → "Pi vôn tô"). Whisper không đo chắc được tên tự đặt: cần người nghe xác nhận.
 - Kiểm bằng Whisper trên bản đã ghép: câu mở có chữ "độ" (không "đột"), câu cuối nằm trước 28,5 s, và `loi_binh_vi.json` có 2 đoạn. Thiếu câu → nhật ký ghi "CẢNH BÁO: bản VI chỉ có N/2 câu".
 - **VieNeu không tất định:** cùng câu, mỗi lần tạo cho âm khác nhau (17/12: VI `_02` ASR đúng "dế", `_03` cùng hình nhưng ASR nghe "giấy"). Sau mỗi lần tạo lại bản VI, kiểm câu đầu bằng Whisper sau khi tách nền. Bản đã đạt thì giữ, không chạy lại ngẫu nhiên để "cầu may".
+
+## Luồng chung (1.2.0, `loi_binh.moc_doc`)
+- Codex trả đúng 2 câu (mở + kết). Xưởng không bỏ câu vì chồng đoạn giữ tiếng: câu mở đặt trong chỗ trống đầu tiên bắt đầu trước max(3 s, 25 % clip), câu kết đặt trong chỗ trống cuối cùng và **kết thúc trước tiếng ting − 0,12 s** và trước đuôi lặp; không có chỗ thì câu bắt buộc thắng đoạn giữ tiếng (đoạn đó bị cắt, ghi trong `giu_tieng_goc` của báo cáo). Đuôi lặp + 10 khung sạch không bao giờ có lời.
+- Câu dài hơn chỗ > 1,2×: nới khoảng (câu kết lùi về trước, câu mở kéo dài) thay vì bỏ; tốc độ nén tối đa 1,4×.
+- Báo cáo `loi_binh_vi.json` ghi "vai": "mo"/"ket"; nhật ký cảnh báo nếu ít hơn 2 câu.

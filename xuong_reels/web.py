@@ -149,10 +149,9 @@ class Xuong:
         if not nguon:
             return "Dán link video hoặc chọn tệp video trước."
         c = {**self.cai_dat, **{k: cd[k] for k in cd if k in MAC_DINH}}
-        c["ngon_ngu"] = [n for n in NGON if n in (cd.get("ngon_ngu") or [])]
+        chon = [n for n in NGON if n in (c.get("ngon_ngu") or [])]
+        c["ngon_ngu"] = chon or list(self.cai_dat.get("ngon_ngu") or MAC_DINH["ngon_ngu"])
         c["toc_do"] = float(c.get("toc_do") or 1.0)
-        if not c["ngon_ngu"]:
-            return "Chọn ít nhất một ngôn ngữ."
         self.cai_dat = c
         ghi_json(thu_muc_du_lieu() / "cai_dat.json", {**c, "mac_dinh_giu_khung_v1": True})
         self.viec = Viec.tao(nguon, c)

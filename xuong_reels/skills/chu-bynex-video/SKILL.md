@@ -66,3 +66,29 @@ description: Dựng chữ Bynex cho video pixel trong Xưởng Reels, giữ cỡ
 - EN giữ nguyên chữ gốc (chỉ thay tên kênh trên cột). TH/KO/JA giữ số °F của nguồn; VI đổi nhãn nhiệt kế °C và các số lớn (12,8 °C, 21,1 °C).
 - Kiểm hồi quy: `tu_kiem.k_mau_de_vi` (68 dòng 4 thứ tiếng lệch ≤ 1,5 px, không dòng nào phải giảm cỡ) + ảnh A/B `outputs/Nghiem_thu_1.1.2/ab_chu_goc_vs_ban_dich.jpg`.
 - Dấu "+" (1.1.3): XFVN Bynex có dấu "+" nhỏ và cao hơn nguồn. Vẽ bằng ô pixel: rộng 32/42, cao 30/42, nét dọc 8/42, nét ngang 6/42 theo thân chữ, tâm ở giữa thân (`mau_de._cong`).
+
+## Luồng chung (mọi video, Xưởng 1.2.0 — `chu_bynex.py`, `dung.dung`)
+
+- Không phụ thuộc mẫu con dế. Mỗi dòng OCR được đo **một lần trên khung nguồn đầu tiên thấy dòng đó** (`chu_bynex.do_dong`): mặt nạ màu chữ trong hộp → thân chữ = dải hàng dày đặc dài nhất (hàng có ≥ 35 % số điểm của hàng đậm nhất), nên dấu, phần nhô không làm sai số đo; nguồn chữ thường thì dải đó là chiều cao chữ x. Đo thêm tỉ lệ nét/thân (biến đổi khoảng cách) và viền (màu vòng sát nét, dày tới khi vòng ngoài hết màu viền).
+- Cỡ font: thân chữ vẽ ra = thân đo (ký tự chuẩn H/ก×0,82/가/日; chữ thường EN/VI đo theo x). Chữ có dấu không bị thu vì cỡ không tính dấu.
+- Kiểu: VI luôn Regular; EN/TH/KO/JA chọn Regular hoặc Bold theo tỉ lệ nét/thân nguồn gần với Bynex nào hơn.
+- **EN giữ nguyên điểm ảnh gốc** khi chữ Codex sửa vẫn giống chữ đang có (≥ 80 %); chỉ xóa và vẽ lại dòng tên kênh hoặc dòng sai khác.
+- Bố cục: tâm khối thân chữ đặt đúng tâm dải thân nguồn, ngang giữa hộp. Rộng tối đa = max(1,25 × hộp, hộp + 16 % khung), không vượt mép. Quá rộng thì ngắt 2 dòng **chỉ khi bên dưới không có dòng khác đang hiện**, ngắt cân hai nửa, không tách cụm số + đơn vị (`CUM_SO`: "70 °F", "+1", "500 ml"); JA ngắt sau dấu câu, KO giữa ký tự, TH chỉ ở khoảng trắng. Vẫn không vừa mới giảm cỡ (bước 4 %, ghi `giam_co`).
+- Nhật ký xuất ghi từng dòng: thân nguồn, chữ hoa/thường, nét/thân → mỗi bản: font, cỡ, thân vẽ, số dòng, giảm cỡ.
+- 24 fps CFR cho mọi nguồn: khung ra j lấy khung nguồn round(j·tốc·fps_nguồn/24); nguồn 20 fps lặp khung (12 s → 288 khung), nguồn hết khung sớm thì lặp khung cuối. Ở 1× thời lượng giữ nguyên.
+
+- Luồng chung đo thêm chiều cao nét liền của các chữ hoa để hàng ngang thưa trong chữ pixel không làm cỡ bị đo thành vài pixel. Giữ thông số chữ nguồn riêng với kết quả xuất EN. Căn chỗ trống theo các vùng chữ cùng hiện tại từng khung. Chỉ cho xuống dòng nếu bên trên và bên dưới còn chỗ, và chừa khoảng ngang giữa các cụm cùng hàng.
+
+- Với tên kênh và chữ di động, lấy mẫu nét từ khung OCR và xác minh lại vị trí trên chính khung đang dựng. Căn chữ mới theo hộp tại thời điểm đó và theo mốc của hộp đã dùng khi đo cỡ. Khi mẫu tên không khớp đủ rõ thì dừng vẽ tên mới. Kiểm vùng đã xóa và tên mới cùng khung, nhất là lúc vật thể bắt đầu dịch chuyển hoặc rời hình.
+
+- Mỗi bản dịch phải qua hai phép kiểm riêng. Kiểm văn bản theo mã dòng để phát hiện bản dịch thiếu hoặc trả nguyên tiếng Anh cho KO, JA, TH; báo đúng dòng để Codex bổ sung, không tự chép tiếng Anh sang bản đích. Số và ký hiệu dùng chung được giữ theo nguồn.
+- Kiểm trên cả điểm vào/ra, chuyển cảnh và lúc OCR chỉ nhận một phần của dòng. Tách hộp bố trí chữ mới khỏi vùng xóa mực. Khi vết OCR của cùng dòng có cùng lề và cùng cao độ nhưng khác chiều rộng, phủ đủ mực nguồn trong giới hạn vết đã quan sát. Ví dụ đối chiếu NONE., 1 MUSCLE và MIDDLE... ở giây 24–32 của video ngón áp út. So từng ngôn ngữ, không lấy preview VI hoặc EN làm căn cứ duyệt KO/JA/TH.
+
+## Đọc chữ trước khi dựng (1.2.4 — `doc_chu.gop_cung_hang`, `gop_trung`, `dung.do_truoc`)
+- Máy đọc chữ cùng một câu lúc ra cả câu, lúc tách mảnh ("SEND" | "THIS TO SOMEONE", "RING" | "STUCK"). Trong MỖI khung, gộp mảnh cùng hàng (chồng dọc ≥ 60 %, cao ≥ 70 % nhau, cách ≤ 1 chiều cao chữ) trước khi nối các khung thành dòng. Thiếu bước này: Codex nhận câu cụt → bản dịch sai/lặp (lỗi 1.2.3 ở 31 s, 34 s).
+- Dòng chỉ đọc được một lần (cảnh lia) vẫn giữ nếu điểm ≥ 0,78 ("MIDDLE DOWN" ở 28 s bị mất ở 1.2.3); dòng rác Codex bỏ qua "bo".
+- Một dòng bị nối thành hai (chữ phóng to khi hiện) → gộp thành một dòng di chuyển. Hộp chồng nhau theo chiều ngang không tính là "hàng xóm hai bên" (trước đó ép bề ngang còn 58 px → thu cỡ 0,54).
+- Đo thân chữ ở 25/50/75 % thời gian hiện, lấy gần trung vị — KHÔNG đo ở khung đầu (chữ đang nảy/cảnh đang lia: "WHO SAYS THEY CAN" đo 38 thay 28 px, "RING STUCK" 32 thay 42 px).
+- Câu xuống 2 dòng: dòng đầu đứng đúng chỗ chữ gốc, nở xuống; chỉ xuống dòng khi trên/dưới 1,8 chiều cao không có dòng khác.
+- Ảnh cắt gửi Codex: giữ ảnh tốt nhất CHO TỪNG cách đọc, gửi ảnh của đúng chữ được chọn (1.2.5). Lấy ảnh điểm cao nhất bất kể chữ → mảnh "1" thành ảnh của dòng "OF YOUR 5", Codex dịch cả dòng thành "1" và chữ biến mất ở 2 s.
+- Chốt chữ của dòng (1.2.6): lấy cách đọc ĐẦY ĐỦ NHẤT trong các cách đọc có trọng số ≥ 25 % (không phải cách đọc nhiều nhất); không cách nào đủ ("1 OF YOUR" | "OF YOUR 5") thì ghép phần thừa đầu/cuối khi hộp của nó cũng nhô ra phía đó; lần đọc thiếu nằm gọn trong hộp câu đầy đủ dùng hộp câu đầy đủ (xóa hết chữ cũ, tránh "5" thừa).
