@@ -24,3 +24,9 @@ description: Viết lời bình tiếng Việt cho VieNeu trong Xưởng Reels, 
 - Codex trả đúng 2 câu (mở + kết). Xưởng không bỏ câu vì chồng đoạn giữ tiếng: câu mở đặt trong chỗ trống đầu tiên bắt đầu trước max(3 s, 25 % clip), câu kết đặt trong chỗ trống cuối cùng và **kết thúc trước tiếng ting − 0,12 s** và trước đuôi lặp; không có chỗ thì câu bắt buộc thắng đoạn giữ tiếng (đoạn đó bị cắt, ghi trong `giu_tieng_goc` của báo cáo). Đuôi lặp + 10 khung sạch không bao giờ có lời.
 - Câu dài hơn chỗ > 1,2×: nới khoảng (câu kết lùi về trước, câu mở kéo dài) thay vì bỏ; tốc độ nén tối đa 1,4×.
 - Báo cáo `loi_binh_vi.json` ghi "vai": "mo"/"ket"; nhật ký cảnh báo nếu ít hơn 2 câu.
+
+## Câu nói dễ nghe và giọng đọc đúng ngôn ngữ
+
+- Mỗi bản bật Bình luận có đúng hai câu đọc theo đúng tiếng của bản đó. Mở bằng một lời mời hoặc câu hỏi nghe hiểu ngay; kết gọn và chừa tiếng gốc, tiếng ting và điểm lặp. Clip thử động tác ngón tay dùng câu VI “Bạn làm được động tác này không?”. Tránh ví von như “qua ải” và tránh câu dài phải đọc gấp.
+- Lời của từng ngôn ngữ do Codex viết theo cách nói tự nhiên của tiếng đích, không dùng bản VI để đọc ở các bản khác. VietNeu/VieNeu dùng cho VI; EN, KO, TH và JA chọn giọng tương ứng. Nghe mẫu hai câu, so với kịch bản và soát âm cuối trước khi công bố hoàn tất.
+- Lấy độ dài tiếng đọc thật để đối chiếu đoạn an toàn. Nếu câu không vừa, ưu tiên viết lại ngắn hơn; không cắt âm tiết hoặc để một bản xuất thiếu câu mà báo đạt.

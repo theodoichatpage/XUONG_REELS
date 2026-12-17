@@ -1,7 +1,8 @@
-"""Dựng lời bình VI bằng VieNeu cục bộ và phối trên timeline đã xuất."""
+"""Tổng hợp và phối lời bình theo ngôn ngữ trên timeline xuất."""
 from __future__ import annotations
 
 import json
+import shutil
 import os
 import re
 import subprocess
@@ -16,6 +17,25 @@ from .nen import (KHONG_CUA_SO, SR, LoiNguoiDung, NguCanh, Video, chay,
 DUOI_SACH = .7
 DEM = .08
 PYTHON_FILE = "vieneu-python.local.txt"
+GIONG = {"vi": "Hải Đăng", "en": "en-US-JennyNeural", "ko": "ko-KR-SunHiNeural",
+         "th": "th-TH-NiwatNeural", "ja": "ja-JP-NanamiNeural"}
+DOC_DA_NGU = """
+import asyncio
+import json
+import sys
+from pathlib import Path
+import edge_tts
+
+job = Path(sys.argv[1])
+items = json.loads(job.read_text(encoding="utf8"))
+
+async def main():
+    for i, text in enumerate(items):
+        await edge_tts.Communicate(text, sys.argv[2], connect_timeout=15, receive_timeout=30).save(
+            str(job.parent / f"voice_{i}.mp3"))
+
+asyncio.run(main())
+"""
 DOC_VI = """
 import json
 import os
@@ -126,7 +146,7 @@ def moc_doc(kq: dict, toc: float, dai: float, diem_lap: float | None = None, t_b
     return doan, bao_ve
 
 
-def _doc(doan: list[dict], thu: Path, ctx: NguCanh) -> list[Path]:
+def _doc_vi(doan: list[dict], thu: Path, ctx: NguCanh) -> list[Path]:
     job = thu / "vieneu.json"
     job.write_text(json.dumps([doc_tts(m["vi"]) for m in doan], ensure_ascii=False), encoding="utf-8")
     log = thu / "vieneu.log"
@@ -151,11 +171,47 @@ def _doc(doan: list[dict], thu: Path, ctx: NguCanh) -> list[Path]:
     return ra
 
 
+def _doc_da_ngu(doan: list[dict], thu: Path, ctx: NguCanh, ngon: str) -> list[Path]:
+    job = thu / "voice.json"
+    job.write_text(json.dumps([m["vi"] for m in doan], ensure_ascii=False), encoding="utf8")
+    py = os.environ.get("XUONG_TTS_PYTHON")
+    if not py:
+        try:
+            py = str(tim_python())
+        except LoiNguoiDung:
+            py = shutil.which("python")
+    if not py:
+        raise LoiNguoiDung("Cần Python có gói edge-tts để đọc lời bình ngoài tiếng Việt.")
+    log = thu / "voice.log"
+    ctx.log(f"Đọc {len(doan)} câu {ngon.upper()} bằng {GIONG[ngon]}.")
+    ra = [thu / f"voice_{i}.mp3" for i in range(len(doan))]
+    for tep in ra:
+        tep.unlink(missing_ok=True)
+    with log.open("wb") as f:
+        process = subprocess.Popen([py, "-X", "utf8", "-c", DOC_DA_NGU, str(job), GIONG[ngon]],
+                                   stdout=f, stderr=subprocess.STDOUT, creationflags=KHONG_CUA_SO)
+        try:
+            deadline = time.monotonic() + 100
+            while process.poll() is None:
+                ctx.kiem_huy()
+                if time.monotonic() > deadline:
+                    raise LoiNguoiDung(f"Tạo lời bình {ngon.upper()} quá thời gian.")
+                ctx.huy.wait(.15)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+    if process.returncode or not all(x.is_file() and x.stat().st_size for x in ra):
+        raise LoiNguoiDung(f"Chưa tạo được lời bình {ngon.upper()}: " +
+                           log.read_text(encoding="utf8", errors="replace")[-700:])
+    return ra
+
+
 def _doc_mono(tep: Path, he_so: float = 1.0) -> np.ndarray:
     code, raw, err = chay([tim_ffmpeg(), "-v", "error", "-i", str(tep), "-af", f"atempo={he_so:.6f}",
                            "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"], timeout=60)
     if code:
-        raise LoiNguoiDung("Không đọc được âm thanh VieNeu:\n" + err[-300:])
+        raise LoiNguoiDung("Không đọc được âm thanh lời bình:\n" + err[-300:])
     return np.frombuffer(raw, np.float32).copy()
 
 
@@ -177,10 +233,12 @@ def _tieng_goc(v: Video, toc: float, dai: float, thu: Path) -> np.ndarray:
 
 
 def phoi(v: Video, nen: Path, kq: dict, toc: float, dai: float, thu: Path,
-         ctx: NguCanh, diem_lap: float | None = None, t_bam: float | None = None) -> tuple[Path, dict]:
-    """Phối riêng bản VI. Các khoảng bảo vệ dùng tiếng từ nguồn."""
+         ctx: NguCanh, diem_lap: float | None = None, t_bam: float | None = None, ngon: str = "vi") -> tuple[Path, dict]:
+    """Phối lời bình, giữ tiếng từ nguồn tại các khoảng bảo vệ."""
+    if ngon != "vi":
+        kq = {**kq, "loi_binh_vi": [{**m, "vi": m[ngon]} for m in kq.get("loi_binh_vi", []) if m.get(ngon)]}
     doan, bao_ve = moc_doc(kq, toc, dai, diem_lap, t_bam)
-    report = {"giong": "Hải Đăng", "doan": [], "giu_tieng_goc": bao_ve}
+    report = {"giong": GIONG[ngon], "doan": [], "giu_tieng_goc": bao_ve}
     if not kq.get("giu_tieng_goc") and not kq.get("loi_binh_vi"):
         return nen, report
     if kq.get("loi_binh_vi") and not doan:
@@ -199,7 +257,11 @@ def phoi(v: Video, nen: Path, kq: dict, toc: float, dai: float, thu: Path,
     mix *= 1-bao[:, None]
     mix += goc * bao[:, None]
 
-    for k_doan, (m, tep) in enumerate(zip(doan, _doc(doan, thu, ctx) if doan else [])):
+    if doan:
+        tep_doc = _doc_vi(doan, thu, ctx) if ngon == "vi" else _doc_da_ngu(doan, thu, ctx, ngon)
+    else:
+        tep_doc = []
+    for k_doan, (m, tep) in enumerate(zip(doan, tep_doc)):
         ctx.kiem_huy()
         x = _doc_mono(tep)
         if not len(x) or not np.isfinite(x).all() or np.max(np.abs(x)) < .001:
@@ -242,9 +304,9 @@ def phoi(v: Video, nen: Path, kq: dict, toc: float, dai: float, thu: Path,
         mix[l:a] *= np.linspace(1,.5,a-l,endpoint=False)[:, None]
         mix[a:b] = .5*mix[a:b] + x[:, None]
         mix[b:r] *= np.linspace(.5,1,r-b,endpoint=False)[:, None]
-        report["doan"].append({"tu": round(a/SR,3), "den": round(b/SR,3), "vi": m["vi"], "vai": m.get("vai")})
+        report["doan"].append({"tu": round(a/SR,3), "den": round(b/SR,3), ngon: m["vi"], "vai": m.get("vai")})
 
-    tep_ra = thu / "vieneu_phoi_vi.wav"
+    tep_ra = thu / f"loi_binh_phoi_{ngon}.wav"
     ghi_wav(np.clip(mix,-1,1), tep_ra)
     return tep_ra, report
 
@@ -267,3 +329,4 @@ def them_ting(nguon: Path, ra: Path, thong_ke: dict) -> Path:
     mix[a:a+n] = np.clip(mix[a:a+n] + ting[:, None], -1, 1)
     ghi_wav(mix, ra)
     return ra
+

@@ -144,6 +144,12 @@ class Viec:
         v = mo_video(Path(self.tt["video"]))
         dong = doc_json(self.thu / "dong.json", [])
         kq = doc_json(self.thu / "ban_dich.json", {}) or {}
+        bo_sung = dich.dong_bo_sung(kq.get("dong_bo_sung"), v.thoi_luong)
+        if bo_sung:
+            them = [d for d in bo_sung if d["hop"][2] <= v.rong and d["hop"][3] <= v.cao]
+            dong = [*dong, *them]
+            kq = {**kq, "ban": {**kq.get("ban", {}), **{
+                d["id"]: {ng: d[ng] for ng in NGON_NGU} for d in them}}}
         bo = set(kq.get("bo", []))
         kenh = set(kq.get("ten_kenh", []))
         dong = [{**d, "en_ocr": d["en"], "en": (kq.get("ban", {}).get(d["id"]) or {}).get("en", d["en"]),
@@ -203,19 +209,23 @@ class Viec:
                 bao_cao["am_thanh"][n] = {"phong_cach": nhac.TEN_PHONG_CACH[n], "do_choi": round(nhac.do_choi(x), 2)}
             bao_cao["nhac_goc"] = {**{k: m[k] for k in ("bpm", "chu_am", "thu", "co_nhac")},
                                    "do_choi": round(nhac.do_choi(goc_tieng), 2)}
-        if "vi" in ngon:
-            ctx.tien_do(.89, "Đọc và phối lời bình VI…")
+        doc_ngon = [n for n in ngon if n == "vi" or cd.get("binh_luan")]
+        if doc_ngon:
+            ctx.tien_do(.89, "Đọc và phối lời bình theo ngôn ngữ…")
             dai_chinh_xac = tk["khung"] / tk["fps"]
             t_bam = tk["khung_bam_follow"] / tk["fps"] if tk.get("khung_bam_follow") is not None else None
-            tieng["vi"], phoi_vi = loi_binh.phoi(v, tieng["vi"], kq, toc, dai_chinh_xac, tam, ctx,
-                                                 tk.get("bat_dau_lap"), t_bam)
-            bao_cao["loi_binh_vi"] = phoi_vi
-            ctx.log("Lời bình VI: " + " | ".join(f"{m.get('vai')} {m['tu']:.2f}–{m['den']:.2f}s {m['vi']}"
-                                                  for m in phoi_vi["doan"]))
-            if len(phoi_vi["doan"]) < 2:
-                ctx.log(f"CẢNH BÁO: bản VI chỉ có {len(phoi_vi['doan'])}/2 câu lời bình.")
-            if kq.get("loi_binh_vi"):
-                ghi_json(ra / "loi_binh_vi.json", phoi_vi)
+            for n in doc_ngon:
+                if len(kq.get("loi_binh_vi", [])) != 2 or not all(
+                        m.get(n) for m in kq["loi_binh_vi"]):
+                    raise LoiNguoiDung(f"Thiếu câu mở hoặc câu kết {n.upper()}. Cần tạo lại lời bình theo ngôn ngữ.")
+                thu_doc = tam / f"loi_binh_{n}"
+                thu_doc.mkdir()
+                tieng[n], phoi = loi_binh.phoi(v, tieng[n], kq, toc, dai_chinh_xac, thu_doc, ctx,
+                                              tk.get("bat_dau_lap"), t_bam, ngon=n)
+                if len(phoi["doan"]) != 2:
+                    raise LoiNguoiDung(f"Lời bình {n.upper()} chưa có đủ câu mở và câu kết vừa thời lượng.")
+                bao_cao[f"loi_binh_{n}"] = phoi
+                ghi_json(ra / f"loi_binh_{n}.json", phoi)
         ten = ten_an_toan(self.tt.get("ten") or "video", 60)
         for i, n in enumerate(ngon):
             ctx.kiem_huy()
@@ -253,15 +263,19 @@ class Viec:
                 ctx.kiem_huy()
                 ctx.tien_do(.86 + .14 * i / len(ngon), f"Ghép tiếng bản {n.upper()}")
                 am = v.path
-                if n == "vi":
-                    kq_vi = mau_de.bo_sung_loi_binh(dict(kq), cd.get("ten_kenh"))
-                    ctx.log("Lời bình VI: " + " | ".join(f"{m['tu']:.2f}–{m['den']:.2f}s {m['vi']}" for m in kq_vi["loi_binh_vi"]))
-                    am, phoi_vi = loi_binh.phoi(v, v.path, kq_vi, 1, tk["thoi_luong_ra"], tam, ctx,
-                                                mau_de.MOC_CHUA_LOI_BINH / 30, mau_de.KHUNG_BAM / mau_de.FPS_RA)
-                    bao_cao["loi_binh_vi"] = phoi_vi
-                    ghi_json(ra / "loi_binh_vi.json", phoi_vi)
-                    if len(phoi_vi["doan"]) != 2:
-                        ctx.log(f"CẢNH BÁO: bản VI chỉ có {len(phoi_vi['doan'])}/2 câu lời bình.")
+                if n == "vi" or cd.get("binh_luan"):
+                    kq_doc = mau_de.bo_sung_loi_binh(dict(kq), cd.get("ten_kenh")) if n == "vi" else kq
+                    if len(kq_doc.get("loi_binh_vi", [])) != 2 or not all(
+                            m.get(n) for m in kq_doc["loi_binh_vi"]):
+                        raise LoiNguoiDung(f"Mẫu con dế thiếu lời mở hoặc kết {n.upper()}.")
+                    thu_doc = tam / f"loi_binh_{n}"
+                    thu_doc.mkdir()
+                    am, phoi = loi_binh.phoi(v, v.path, kq_doc, 1, tk["thoi_luong_ra"], thu_doc, ctx,
+                                             mau_de.MOC_CHUA_LOI_BINH / 30, mau_de.KHUNG_BAM / mau_de.FPS_RA, ngon=n)
+                    if len(phoi["doan"]) != 2:
+                        raise LoiNguoiDung(f"Lời bình {n.upper()} của video con dế chưa vừa thời lượng.")
+                    bao_cao[f"loi_binh_{n}"] = phoi
+                    ghi_json(ra / f"loi_binh_{n}.json", phoi)
                 am = loi_binh.them_ting(am, tam / f"ting_{n}.wav", tk)
                 if am == v.path:
                     wav = tam / f"goc_{n}.wav"

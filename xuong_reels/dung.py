@@ -98,19 +98,28 @@ def mau_chu_di_dong(video, dong, cb):
     return mau
 
 
-def bam_dong_chu(frame, d, hop, mau, cb):
+def buoc_vet(d, t):
+    """Quãng dời (px) giữa hai lần đọc kề t — camera lia nhanh thì nội suy lệch xa, phải tìm rộng hơn."""
+    vet = d.get("vet") or ()
+    for a, b in zip(vet, vet[1:]):
+        if a[0] - .4 <= t <= b[0] + .4:
+            return max(abs(b[1] - a[1]), abs(b[2] - a[2]))
+    return 0.0
+
+
+def bam_dong_chu(frame, d, hop, mau, cb, rong_tim=0.0, nguong=0.60):
     """Tinh chỉnh tọa độ cục bộ từng khung. Chỉ thay khi dấu mực cũ thực sự còn thấy."""
     if mau is None:
         return None
     H,W = frame.shape[:2]
     x,y,r,b = map(round, hop)
-    px = max(18, (r-x)//5)
-    py = max(22, 2*(b-y))
+    px = max(18, (r-x)//5, int(.6*rong_tim))
+    py = max(22, 2*(b-y), int(.6*rong_tim))
     x0,y0,x1,y1 = max(0,x-px),max(0,y-py),min(W,r+px),min(H,b+py)
     if x1 <= x0 or y1 <= y0:
         return None
     a = cb.mat_na_chu(frame[y0:y1,x0:x1],d["mau_chu"],d["mau_nen"]).astype(np.uint8)
-    best = (0.60, None)
+    best = (nguong, None)
     sizes = {(mau.shape[1], mau.shape[0]), (max(3,r-x), max(3,b-y))}
     for scale in (.94,1.00,1.06):
         for cao in (-2,0,2):
@@ -342,6 +351,16 @@ def so_khung_ra(dai: float, toc: float, fps_ra: float = FPS_XUAT) -> int:
     return max(1, int(round(dai / toc * fps_ra)))
 
 
+def _chong(a, b) -> bool:
+    """Hai hộp chồng nhau đáng kể (≥ 30 % hộp nhỏ)."""
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return False
+    nho = min((a[2]-a[0])*(a[3]-a[1]), (b[2]-b[0])*(b[3]-b[1]))
+    return w * h >= .3 * max(1, nho)
+
+
 def _giong_en(d: dict) -> bool:
     """Chữ Codex sửa cho EN vẫn là chữ đang có trên hình → bản EN giữ nguyên điểm ảnh gốc."""
     from .doc_chu import _giong
@@ -354,6 +373,8 @@ def dung(v: Video, dong: list[dict], ban: dict, ra: dict, ctx: NguCanh, phong_ca
     """ra = {ngôn ngữ: đường dẫn MP4 hình (chưa tiếng)}. Luôn xuất 24 fps CFR theo mốc thời gian, kể cả nguồn dưới
     24 fps; ở 1× thời lượng giữ nguyên. Chữ dịch vẽ bằng XFVN Bynex, thân chữ đo từ khung nguồn. Trả thống kê."""
     from . import chu_bynex as CB
+    from .doc_chu import gop_trung
+    dong = gop_trung([dict(d, vet=list(d.get("vet") or [])) for d in dong])
     VC.dat_font_pixel(phong_cach == "pixel")
     ngan = min(v.rong, v.cao)
     k = 1 if phong_cach == "goc" else 1080 / ngan
@@ -474,8 +495,11 @@ def dung(v: Video, dong: list[dict], ban: dict, ra: dict, ctx: NguCanh, phong_ca
                     if hop is None:
                         continue
                 hop_ocr = hop
+                if any(e is not d and d["tu"] < e["tu"] <= t <= e["den"] and _chong(hop, e["hop"]) for e in dong):
+                    continue           # chữ khác đã thay chỗ này (đổi câu): không bám chữ cũ sang chữ mới
                 if ngoai_moc or d.get("ten_kenh") or d.get("di_chuyen"):
-                    bam = bam_dong_chu(fr0, d, hop, mau_kenh.get(d["id"]), CB)
+                    bam = bam_dong_chu(fr0, d, hop, mau_kenh.get(d["id"]), CB, buoc_vet(d, t),
+                                       .72 if ngoai_moc else .60)
                     if bam is not None:
                         hop = bam
                     elif ngoai_moc or d.get("ten_kenh"):

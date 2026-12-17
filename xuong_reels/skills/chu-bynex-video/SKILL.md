@@ -92,3 +92,39 @@ description: Dựng chữ Bynex cho video pixel trong Xưởng Reels, giữ cỡ
 - Câu xuống 2 dòng: dòng đầu đứng đúng chỗ chữ gốc, nở xuống; chỉ xuống dòng khi trên/dưới 1,8 chiều cao không có dòng khác.
 - Ảnh cắt gửi Codex: giữ ảnh tốt nhất CHO TỪNG cách đọc, gửi ảnh của đúng chữ được chọn (1.2.5). Lấy ảnh điểm cao nhất bất kể chữ → mảnh "1" thành ảnh của dòng "OF YOUR 5", Codex dịch cả dòng thành "1" và chữ biến mất ở 2 s.
 - Chốt chữ của dòng (1.2.6): lấy cách đọc ĐẦY ĐỦ NHẤT trong các cách đọc có trọng số ≥ 25 % (không phải cách đọc nhiều nhất); không cách nào đủ ("1 OF YOUR" | "OF YOUR 5") thì ghép phần thừa đầu/cuối khi hộp của nó cũng nhô ra phía đó; lần đọc thiếu nằm gọn trong hộp câu đầy đủ dùng hộp câu đầy đủ (xóa hết chữ cũ, tránh "5" thừa).
+
+## Hồi quy chữ nhiều dòng trên nền di chuyển
+
+- Đọc cả cụm theo bố cục và theo từng khung hình. OCR có thể chép sai, bỏ nguyên dòng hoặc rút ngắn thời gian của một dòng. Khi xuất, đối chiếu vết nét và hình gốc ở hai mép thời gian trước khi khẳng định dòng đã tắt.
+- Cảnh kiểm thử là “MIDDLE DOWN / = RING STUCK” từ 28,000 s đến trước 29,000 s của video minh họa ngón tay. Ở 24 fps, đó là khung 672 đến 695, đánh số từ 0. OCR cũ chép nhầm “MIODLEDOWN” và “RIHG STUCK”, đồng thời ngắt dòng trên ở 28,17 s. Dùng dữ kiện này làm fixture, không đưa tọa độ hoặc thời gian riêng của clip vào luồng chung.
+- Tách vùng xóa ra khỏi hộp dàn chữ, giữ dấu bằng ở dòng dưới, xóa phần mực và viền của cả hai dòng. Khi rèm hoặc vật thể quét qua, căn nền sạch theo chuyển động và kiểm nếp rèm, mép vàng và dây. Màu nền thay đổi không phải bằng chứng chữ đã biến mất.
+- Đo chiều cao thân riêng từng dòng. Cảnh mẫu khoảng 42 px ở 720 × 1280. Giữ hai hàng như nguồn và dùng XFVN Bynex Regular cho VI. Kiểm glyph, dấu và chiều cao thân thực vẽ cho KO, TH và JA.
+- Đối chiếu đủ 24 khung của cụm và hai khung sát biên ở cả VI, KO, TH, JA. Soát chữ nguồn còn sót, dòng dịch bị thiếu, chữ nhảy sang cảnh liền kề và vùng nền bị lẹm trước khi báo đạt.
+
+
+## Viết lại toàn bộ nội dung chữ và ký hiệu đi kèm
+
+- Kiểm kê tất cả nội dung đọc được trên hình gốc theo từng cảnh: chữ, chữ số, dấu câu, dấu tiếng Việt, ký hiệu toán, đơn vị, nhãn, tên kênh và biểu tượng dùng để biểu đạt cùng nội dung như X đỏ, dấu ✓ hay mũi tên. OCR là bước gợi ý. Đối chiếu từng khung vì ký hiệu đứng rời, chữ nhiều màu và dấu nhỏ có thể không xuất hiện trong kết quả OCR.
+- Dựng lại toàn bộ cụm ở ngôn ngữ đích. Ký hiệu và con số dùng chung vẫn giữ nguyên nghĩa nhưng được dựng lại nguyên vẹn. Ghi riêng hộp, màu, viền, kích thước và thời điểm hiện/tắt của ký hiệu đứng rời. Bám bố cục và chuyển động nguồn theo từng khung.
+- Mặt nạ xóa bao trọn mực, viền và các nét rời của từng thành phần trong cụm, kể cả khác màu với chữ chính. Phục hồi nền rồi vẽ lại cụm đầy đủ trong cùng khung. Bảo vệ chi tiết hình độc lập như dây, nếp rèm, vệt sáng và chấm chuyển động đã đối chiếu với nguồn. Chấm xác nhận là mảnh sót của ký hiệu cũ phải được xóa.
+- Ca hồi quy bản KO có dòng “이제 손가락을 떼 봐” và dấu X đỏ. Đối chiếu nguồn để định vị đủ hai nét chéo, ghi màu đỏ, viền, kích thước và các khung dấu X xuất hiện. Khi nguồn có X, bản dựng phải có X hoàn chỉnh ở đúng mốc; khi nguồn tắt X, không được sót chấm đỏ. Soát toàn bộ thời gian xuất hiện và mỗi khung ngay trước/sau, ở từng ngôn ngữ xuất.
+- Chỉ báo đạt khi đối chiếu đủ thành phần của cụm, hình nền còn nguyên chi tiết cần giữ và không còn chữ cũ hay mảnh nét cũ quanh ký hiệu. Ghi khung và thành phần lỗi nếu kiểm tra chưa đạt.
+
+## Nhãn giống nhau ở nhiều vị trí
+
+- Cảnh minh họa cơ nâng có ba nhãn OWN khác vị trí, bật lần lượt. Một mục OCR hoặc một bản dịch chỉ xác nhận nội dung cho đúng một vị trí. Đối chiếu nguồn lấy hộp và thời điểm riêng cho từng nhãn bị bỏ sót, đưa các vị trí thiếu vào dòng bổ sung, kể cả khi cùng chuỗi.
+- Giữ mặt nạ chữ tách khỏi vòng xanh, dây và ròng rọc. Kiểm đúng ba vị trí cùng một lúc ở 23,35 giây trong ca hồi quy, rồi soát từng lần nhãn bật/tắt. EN giữ nhãn gốc; VI, KO, TH và JA cần thay ở cả ba vị trí.
+
+## Biển chữ lúc camera lia và mốc đổi câu (1.2.8)
+
+- Máy đọc chữ chỉ lấy mẫu 3 lần/giây, nên khi camera lia nhanh một biển chữ bị tách thành nhiều dòng rời (hộp dời xa giữa hai lần đọc). Lúc xuất, Xưởng gộp các dòng cùng chữ, cỡ hộp gần như giữ nguyên (0,75–1,33) và nối tiếp nhau (dòng sau bắt đầu trong khoảng −0,2…+0,4 s quanh lúc dòng trước tắt) thành một dòng di chuyển. Dòng cùng chữ nhưng hiện cùng lúc ở chỗ khác (nhãn OWN) không được gộp.
+- Khi bám chữ theo từng khung, vùng tìm nới theo quãng dời giữa hai lần đọc kề nhau; ngoài thời gian đọc được thì phải khớp mẫu mực ≥ 0,72 mới xóa và vẽ.
+- Khi hai dòng chiếm cùng chỗ, dòng bắt đầu sau thắng ngay từ khung nó bắt đầu: không bám chữ cũ sang chữ mới, không vẽ câu cũ đè lên câu mới.
+- Ca hồi quy (clip "1 OF YOUR 5 FINGERS"): khung 474–500 biển "YOUR FOREARM" phải được dịch suốt lúc lia; khung 636 phải ra câu "ITS TENDON IS TIED…" đã dịch, không còn câu cũ hay mảnh chữ "T", "E" ở hai bên.
+
+### Số thứ tự, dấu đúng/sai và chi tiết sát chữ
+
+- Tách và đo riêng số thứ tự, dấu câu và từng biểu tượng cạnh dòng theo nét có màu và viền trên nguồn. Khi cả cụm được địa phương hóa, xóa và dựng lại tất cả các thành phần trong cùng lượt, kể cả số dùng chung. Dùng kích thước nguồn từng thành phần ở độ phân giải xuất. Không để bộ chọn font tự phóng to số hoặc dùng cỡ của từ bên cạnh làm cỡ dấu.
+- Với biểu tượng pixel đặc thù, dựng lại từ mặt nạ nét và viền đã đo hoặc tách sprite nguồn rồi ghép lại theo đúng kích thước. Dấu đúng/sai gắn với câu đi theo chữ đích. Dấu đánh trạng thái trên vật thể giữ đúng điểm neo của vật thể. Không để một chấm màu hoặc nét rời thay cho biểu tượng.
+- Đối chiếu nền dưới chữ với khung sạch của cùng góc máy. Nếu mất một đoạn dây, viền, họa tiết hoặc vệt sáng, phục hồi chi tiết trước khi vẽ chữ. Soát sự liên tục của nét ngay hai phía của vùng xóa. Nền bị bệt hoặc hình còn bóng chữ phải sửa trước khi báo đạt.
+- Ca hồi quy video ngón tay, ở 720 × 1280 và 24 fps: bước 3 bắt đầu khung 264. Dấu ✓ cạnh câu bật tại 288, 312, 336 theo từng nhãn. Dấu X đỏ cạnh “RING FINGERS” bật ở khung 386, tắt khi chuyển cảnh. Mặt nét số 3 và dấu X đều cao 28 px, dấu X rộng 20 px. Soát từng khung quanh các mốc và kiểm riêng dấu X trên cơ cấu vì đó là một hình khác.

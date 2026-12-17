@@ -33,6 +33,10 @@ Việc cần làm:
    - "ten_kenh": true nếu dòng là tên kênh / @tài khoản / logo chữ của video gốc (sẽ thay bằng tên kênh của mình).
    - "bo": true nếu máy đọc nhầm thứ KHÔNG phải chữ (hoa văn, hình vẽ) hoặc chữ là một phần hình không nên đổi
      (biển số trong ảnh chụp, chữ trên bao bì thật…) — dòng đó giữ nguyên hình gốc.
+   - "dong_bo_sung": mỗi nhãn hoặc ký hiệu nguồn bị OCR bỏ sót có một mục riêng, kể cả khi cùng nội dung.
+     Mỗi mục có "en", "vi", "ko", "th", "ja", "tu", "den", "hop" theo khung nguồn, "cao_chu" theo pixel,
+     "mau_chu" và "mau_nen" theo RGB. Nhãn lặp ở ba vị trí phải có ba dấu vết riêng với mốc hiện/tắt riêng.
+     Tọa độ phải ôm sát mực, tránh các chi tiết hình nằm cạnh chữ.
 2. "phong_to": 0–4 đoạn cần người xem NHÌN KỸ CHI TIẾT (vết thương, dụng cụ, con số, bộ phận đang được giải thích…):
    "tu"/"den" = giây (đoạn 1,5–5 giây), "vung" = [x0, y0, x1, y1] vùng chi tiết theo số trên lưới, "ly_do" ngắn.
    Không chọn đoạn có nhiều chữ rải khắp màn hình.
@@ -40,13 +44,15 @@ Việc cần làm:
    mẹo thêm, cảm nghĩ, câu hỏi gợi người xem trả lời) — KHÔNG lặp lại chữ đã có trên video. "tu"/"den" = giây hiện
    (mỗi câu 2,5–5 giây, không chồng nhau, rải đều cả video, không đặt trong 3 giây cuối), mỗi câu ≤ 70 ký tự tiếng Anh,
    đủ "en", "ja", "ko", "th", "vi".
-4. Viết lời bình đọc bằng tiếng Việt và đánh dấu khoảng bảo vệ âm thanh nguồn. Áp dụng skill bên dưới.
+4. Viết lời bình đọc bằng đủ VI, EN, KO, TH, JA và đánh dấu khoảng bảo vệ âm thanh nguồn. Áp dụng skill bên dưới.
    - Chọn mốc theo clip hiện tại; mốc trong JSON mẫu chỉ minh họa cấu trúc.
    - "giu_tieng_goc": danh sách các đoạn cần tránh lời đọc, mỗi mục có "tu", "den".
-   - "loi_binh_vi": ĐÚNG HAI đoạn có "tu", "den", "vi", viết theo nội dung clip này:
+   - "loi_binh_vi": ĐÚNG HAI đoạn có "tu", "den", "vi", "en", "ko", "th", "ja", viết theo nội dung clip này:
      (1) câu MỞ ngay đầu clip (bắt đầu 0–1 giây, ~6–10 âm tiết): câu hỏi / lời mời thử gắn tình huống của clip;
      (2) câu KẾT ở cuối, kết thúc trước nút Theo dõi (khoảng 3 giây trước khi hết video), ~8–11 âm tiết:
      hỏi người xem trả lời và mời theo dõi kênh {ten_kenh}. Không đọc lại phụ đề, không nói đáp án trước.
+     Dùng lời nói rõ nghĩa ngay khi nghe, gọi đúng thao tác đang diễn ra. Ưu tiên “Bạn làm được động tác này không?”
+     khi video mời thử một động tác. Tránh từ ví von khó nghe như “qua ải”. Các bản đọc phải tự nhiên theo tiếng đích.
 5. "dang_bai": cho mỗi thứ tiếng en, ja, ko, th, vi: "tieu_de" (≤ 80 ký tự), "mo_ta" (2–3 câu, có góc nhìn cá nhân
    và câu kêu gọi theo dõi kênh {ten_kenh}), "hashtag" (5–8 thẻ).
 
@@ -168,6 +174,29 @@ def thieu_ban_dich(dong, kq, ngon_ngu):
     return loi
 
 
+def dong_bo_sung(raw, thoi_luong):
+    """Nhận vùng chữ đã đối chiếu với hình nhưng không có trong bảng OCR."""
+    ket_qua = []
+    if not isinstance(raw, list):
+        return ket_qua
+    for item in raw[:100]:
+        try:
+            chu = {ng: str(item[ng]).strip() for ng in NGON_NGU}
+            a, b = float(item["tu"]), float(item["den"])
+            x, y, r, d = (int(v) for v in item["hop"])
+            cao = int(item["cao_chu"])
+            mc, mn = (list(map(int, item[k])) for k in ("mau_chu", "mau_nen"))
+        except (TypeError, ValueError, KeyError, OverflowError):
+            continue
+        if (not all(chu.values()) or not 0 <= a < b <= thoi_luong or not 0 <= x < r or not 0 <= y < d
+                or not 2 <= cao <= d-y or not all(len(c) == 3 and all(0 <= z <= 255 for z in c) for c in (mc, mn))):
+            continue
+        ket_qua.append({"id": f"BS{len(ket_qua) + 1}", **chu, "tu": a, "den": b, "hop": [x,y,r,d],
+                        "cao_chu": cao, "mau_chu": mc, "mau_nen": mn, "vet": [],
+                        "di_chuyen": False})
+    return ket_qua
+
+
 def doc_tra_loi(chu_hay_dict, dong: list[dict], thoi_luong: float) -> tuple[dict, list[str]]:
     """→ (kết quả đã chuẩn hóa, lỗi). Kết quả: {ban{id:{ng:chu}}, ten_kenh[ids], bo[ids], phong_to, binh_luan,
     dang_bai}. Thiếu dòng / thứ tiếng thì dùng tiếng Anh và báo trong lỗi (vẫn dùng được)."""
@@ -238,6 +267,9 @@ def doc_tra_loi(chu_hay_dict, dong: list[dict], thoi_luong: float) -> tuple[dict
                 if b - a < .8:
                     a = max(0.0, b - 1.2)
                 e["vi"] = chu
+                for ngon in ("en", "ko", "th", "ja"):
+                    if text := str(item.get(ngon) or "").strip():
+                        e[ngon] = text
             ra.append(e)
         return sorted(ra, key=lambda item: item["tu"])
 
@@ -249,7 +281,7 @@ def doc_tra_loi(chu_hay_dict, dong: list[dict], thoi_luong: float) -> tuple[dict
     if len(loi_binh_vi) < 2:
         loi.append(f"loi_binh_vi có {len(loi_binh_vi)} câu; cần đúng 2 (mở + kết).")
     db = d.get("dang_bai") if isinstance(d.get("dang_bai"), dict) else {}
-    return {"ban": ban, "ten_kenh": kenh, "bo": bo, "phong_to": pt[:4], "binh_luan": bl[:6], "dang_bai": db, "loi_binh_vi": loi_binh_vi[:3], "giu_tieng_goc": giu_tieng_goc}, loi
+    return {"ban": ban, "ten_kenh": kenh, "bo": bo, "phong_to": pt[:4], "binh_luan": bl[:6], "dang_bai": db, "loi_binh_vi": loi_binh_vi[:3], "giu_tieng_goc": giu_tieng_goc, "dong_bo_sung": dong_bo_sung(d.get("dong_bo_sung"), thoi_luong)}, loi
 
 
 def van_ban_dang_bai(db: dict, ngon_ngu: list[str]) -> str:

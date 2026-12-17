@@ -251,7 +251,11 @@ def gop_trung(ra: list[dict]) -> list[dict]:
             h, g = a["hop"], b["hop"]
             chong = min(h[2], g[2]) - max(h[0], g[0]) > .5 * min(h[2] - h[0], g[2] - g[0]) and \
                 min(h[3], g[3]) - max(h[1], g[1]) > .4 * min(h[3] - h[1], g[3] - g[1])
-            if b["tu"] <= a["den"] + .4 and chong and _giong(a["en"].replace(" ", ""), b["en"].replace(" ", "")) >= .8:
+            # cùng biển chữ lúc camera lia / thu phóng: hộp dời xa nhưng cỡ gần như giữ nguyên, nối tiếp ngay
+            wa, wb = h[2] - h[0], g[2] - g[0]
+            lia = a["den"] - .2 <= b["tu"] <= a["den"] + .4 and .75 <= wb / max(1, wa) <= 1.33 and \
+                .7 <= (g[3] - g[1]) / max(1, h[3] - h[1]) <= 1.43
+            if b["tu"] <= a["den"] + .4 and (chong or lia) and _giong(a["en"].replace(" ", ""), b["en"].replace(" ", "")) >= .8:
                 vet = {x[0]: x for x in a["vet"]}
                 for x in b["vet"]:
                     vet.setdefault(x[0], x)
@@ -297,9 +301,9 @@ def hop_luc(d: dict, t: float) -> list[float] | None:
     """Hộp của dòng lúc t (nội suy giữa hai lần đọc nếu chữ di chuyển); None nếu ngoài thời gian hiện."""
     if not d["tu"] <= t <= d["den"]:
         return None
-    if not d.get("di_chuyen"):
+    vet = d.get("vet") or []
+    if not d.get("di_chuyen") or not vet:
         return d["hop"]
-    vet = d["vet"]
     if t <= vet[0][0]:
         return vet[0][1:]
     for a, b in zip(vet, vet[1:]):
