@@ -16,6 +16,7 @@ ZOOM_VAO = 0.35
 ZOOM_MIN, ZOOM_MAX = 1.12, 1.8
 BL_HIEN = 0.25
 FOLLOW_GIAY = 2.6
+FPS_XUAT = 24.0
 FOLLOW_DUOI_SACH = 10
 
 
@@ -238,7 +239,7 @@ def dung(v: Video, dong: list[dict], ban: dict, ra: dict, ctx: NguCanh, phong_ca
     giu_khung = phong_cach == "goc" and toc_do == 1
     k = 1 if phong_cach == "goc" else 1080 / ngan
     W, H = (v.rong, v.cao) if k == 1 else (int(round(v.rong*k))//2*2, int(round(v.cao*k))//2*2)
-    fps = v.fps if giu_khung else min(30.0, v.fps)
+    fps = min(FPS_XUAT, v.fps)          # mọi bản xuất 24 hình/giây CFR, lấy khung theo mốc thời gian
     ke_z = ke_phong_to(phong_to or [], dong, v)
     ke_bl = ke_binh_luan(binh_luan or [], dong, k, H)
     dai = min(t_den, v.thoi_luong) if t_den else v.thoi_luong

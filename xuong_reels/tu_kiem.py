@@ -158,7 +158,7 @@ def k_khung_lap():
         assert not dung.ve_follow(fr, i, khoang, "vi", "Pivolto", {})
     assert np.array_equal(fr, truoc)
     assert dung.khoang_follow(10, 30) == (0, 0)
-    assert mau_de.SO_KHUNG - mau_de.CTA[1] == 10
+    assert mau_de.SO_KHUNG_RA - mau_de.CTA[1] == 10
     canh = np.full((1280, 720, 3), (103, 88, 36), np.uint8)
     assert mau_de._muc_nhiet_ke(canh, False) is None
     assert dung.chu_dich({"id": "L1", "en": "55°F"}, "vi", {}, "") == "12,8°C"
@@ -167,6 +167,55 @@ def k_khung_lap():
     assert dung.chu_dich({"id": "L1", "en": "30 CHIRPS + 40 = 70°F"}, "vi",
                          {"L1": {"vi": cong_thuc}}, "") == cong_thuc
     return "CTA biến mất trước điểm lặp; không vẽ nhãn khi mất vùng bám"
+
+
+@muc("Mẫu con dế VI: cỡ thân chữ theo gốc, 24 fps, đủ lời đầu + lời cuối")
+def k_mau_de_vi():
+    from . import loi_binh, mau_de
+
+    lech = []
+    for a, b, dong in mau_de.CANH:
+        for top, cap, spans in dong:
+            do = mau_de.dong_chu(tuple(spans), cap)[2]
+            if abs(do["than"] - cap) > 1:
+                lech.append((a, "".join(t for t, _ in spans), do["than"], cap))
+            assert do["rong_muc"] <= mau_de.RONG_TOI_DA
+    for _, _, _, top, cap, spans in mau_de.CHU_PHU:
+        do = mau_de.dong_chu(tuple(spans), cap)[2]
+        if abs(do["than"] - cap) > 1:
+            lech.append(("phụ", "".join(t for t, _ in spans), do["than"], cap))
+    assert not lech, f"thân chữ lệch gốc: {lech}"
+    assert mau_de.SO_KHUNG_RA == 717 and mau_de.FPS_RA == 24
+    assert mau_de.khung_nguon(0) == 0 and mau_de.khung_nguon(716) == 895
+    assert mau_de.SO_KHUNG_RA - mau_de.CTA[1] == 10
+    # Bản dịch TH/KO/JA: thân chữ đo theo ký tự chuẩn từng thứ tiếng, dòng dài ngắt chứ không bóp.
+    giam = []
+    for n in ("th", "ko", "ja"):
+        canh, d14, phu = mau_de.du_lieu_chu(n)
+        for a, b, dong in canh:
+            for _, _, _, do in mau_de.bo_cuc(list(dong) + ([d14] if a == 3 else []), n, giam):
+                assert do["rong_muc"] <= mau_de.RONG_TOI_DA
+        for a, b, x, top, cap, spans in phu:
+            assert mau_de.dong_chu(tuple(spans), cap, n)[2]["rong_muc"] <= 320
+    assert not giam, f"dòng dịch phải giảm cỡ: {giam}"
+    assert mau_de.spans_dich("30 CHIRPS + 40", "30 ครั้ง + 40", "th") == (("30", "v"), (" ครั้ง + ", "k"), ("40", "v"))
+    # Codex khai giu_tieng_goc phủ cả video: Xưởng vẫn giữ đủ hai câu, câu mở cố định.
+    kq = mau_de.bo_sung_loi_binh({"loi_binh_vi": [{"tu": 0, "den": 1.4, "vi": "Thử nghe dế gáy!"}],
+                                  "giu_tieng_goc": [{"tu": 1.4, "den": 28.5}]}, "SCIENCE OF PIVOLTO")
+    assert kq["loi_binh_vi"][0]["vi"] == mau_de.LOI_MO_DAU
+    doan2, _ = loi_binh.moc_doc(kq, 1, mau_de.SO_KHUNG_RA / mau_de.FPS_RA, mau_de.MOC_CHUA_LOI_BINH / 30)
+    assert len(doan2) == 2, "giu_tieng_goc của Codex làm mất lời bình"
+    kq = mau_de.bo_sung_loi_binh({"loi_binh_vi": [{"tu": .1, "den": 1.6, "vi": "Nghe tiếng dế, đoán nhiệt độ."}]},
+                                 "SCIENCE OF PIVOLTO")
+    mo, cuoi = kq["loi_binh_vi"]
+    assert mo["den"] <= mau_de.KET_LOI_MO_DAU and cuoi["tu"] >= 24
+    assert cuoi["den"] <= mau_de.KHUNG_BAM / mau_de.FPS_RA - .1, "lời cuối chồng tiếng ting"
+    assert "Pivolto" in cuoi["vi"] and "Pi vôn tô" in loi_binh.doc_tts(cuoi["vi"])
+    doan, _ = loi_binh.moc_doc({**kq, "giu_tieng_goc": [{"tu": 2.05, "den": 14.55}]}, 1,
+                               mau_de.SO_KHUNG_RA / mau_de.FPS_RA, mau_de.MOC_CHUA_LOI_BINH / 30)
+    assert len(doan) == 2, "lời cuối bị bỏ khi đổi mốc"
+    return (f"{sum(len(c[2]) for c in mau_de.CANH)} dòng VI đúng cỡ, TH/KO/JA không giảm cỡ; 717 khung 24 fps; "
+            f"lời cuối {cuoi['tu']}–{cuoi['den']} s")
 
 
 @muc("Lời bình VI đổi mốc và chừa tiếng gốc cùng điểm lặp")
@@ -272,7 +321,7 @@ def k_web():
 
 def chay(mp4: str | None = None) -> int:
     KQ.clear()
-    for f in (k_moi_truong, k_thai, k_loc, k_zoom, k_doc_tra_loi, k_the, k_nhac, k_nhac_khop_hinh, k_khung_lap, k_loi_binh_vi, k_ext, k_web):
+    for f in (k_moi_truong, k_thai, k_loc, k_zoom, k_doc_tra_loi, k_the, k_nhac, k_nhac_khop_hinh, k_khung_lap, k_mau_de_vi, k_loi_binh_vi, k_ext, k_web):
         f()
     if mp4:
         k_video(mp4)

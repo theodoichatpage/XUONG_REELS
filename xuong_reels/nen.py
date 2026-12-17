@@ -213,7 +213,7 @@ class GhiVideo:
         self.ra = Path(ra)
         self.p = subprocess.Popen(
             [tim_ffmpeg(), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{rong}x{cao}",
-             "-r", f"{fps:g}", "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", str(crf),
+             "-r", f"{fps:g}", "-i", "-", "-fps_mode", "cfr", "-r", f"{fps:g}", "-c:v", "libx264", "-preset", "medium", "-crf", str(crf),
              "-pix_fmt", "yuv444p" if rong % 2 or cao % 2 else "yuv420p", "-movflags", "+faststart", str(self.ra)],
             stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=KHONG_CUA_SO)
         self.loi = b""
@@ -262,7 +262,7 @@ def ghi_wav(a: np.ndarray, p: Path) -> None:
 
 def ghep_tieng(hinh: Path, tieng: Path, ra: Path) -> None:
     code, _, err = chay([tim_ffmpeg(), "-v", "error", "-y", "-i", str(hinh), "-i", str(tieng), "-map", "0:v:0",
-                         "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest",
+                         "-map", "1:a:0", "-c:v", "copy", "-af", "apad", "-c:a", "aac", "-b:a", "192k", "-shortest",
                          "-movflags", "+faststart", str(ra)], timeout=1800)
     if code:
         raise LoiNguoiDung("Ghép tiếng vào video lỗi:\n" + err[-300:])

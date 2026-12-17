@@ -33,6 +33,18 @@ for i, text in enumerate(texts):
 """
 
 
+# Cách viết theo âm cho VieNeu (chữ trên hình giữ nguyên). Đã nghe lại bằng Whisper:
+# "Pivolto" đọc thẳng thành "bì phụ tổ"; "Pi vôn tô" nghe ra "Pivonto".
+PHAT_AM = {"pivolto": "Pi vôn tô"}
+
+
+def doc_tts(chu: str) -> str:
+    import re
+    for goc, doc in PHAT_AM.items():
+        chu = re.sub(rf"\b{goc}\b", doc, chu, flags=re.IGNORECASE)
+    return chu
+
+
 def tim_python() -> Path:
     dat = os.environ.get("XUONG_VIENEU_PYTHON")
     if dat and Path(dat).is_file():
@@ -70,7 +82,7 @@ def moc_doc(kq: dict, toc: float, dai: float, diem_lap: float | None = None):
 
 def _doc(doan: list[dict], thu: Path, ctx: NguCanh) -> list[Path]:
     job = thu / "vieneu.json"
-    job.write_text(json.dumps([m["vi"] for m in doan], ensure_ascii=False), encoding="utf-8")
+    job.write_text(json.dumps([doc_tts(m["vi"]) for m in doan], ensure_ascii=False), encoding="utf-8")
     log = thu / "vieneu.log"
     ctx.log(f"VieNeu đang đọc {len(doan)} đoạn lời bình VI.")
     with log.open("wb") as f:

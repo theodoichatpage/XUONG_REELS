@@ -11,3 +11,10 @@ description: Viết lời bình tiếng Việt cho VieNeu trong Xưởng Reels, 
 - Đánh dấu các đoạn cần để tiếng gốc đứng riêng, ví dụ đoạn đếm tiếng dế, lời thoại gốc, hiệu ứng giải thích và điểm nối vòng lặp. Căn lời bình tránh các khoảng đó. Nếu đoạn an toàn ngắn, rút câu hoặc giảm số đoạn.
 - Viết số và đơn vị theo lời đọc tự nhiên cho VieNeu. Mỗi đoạn có thời điểm bắt đầu, thời hạn kết thúc và đúng phần văn bản cần đọc. Chừa ít nhất 0,7 giây cuối cho điểm lặp. Khi phối, chỉ hạ nền trong vùng lời đọc và kiểm độ dài âm thanh được tạo thực tế trước khi ghép.
 - Ví dụ với con dế, hỏi «Nghe tiếng dế, đoán nhiệt độ.» ngay khi vào clip. Sau đó để người xem nghe dế và bộ đếm. Dành đoạn cuối cho nút Theo dõi và một tiếng ting ngay khi con trỏ bấm.
+
+## Bắt buộc từ 1.1.2 (người dùng xác nhận lỗi "chỉ có lời đầu, thiếu lời cuối")
+
+- Bản VI luôn có **đúng 2 câu**: câu mở trong 0–1,63 s và **câu cuối** trong 25,75–28,38 s (kết thúc trước tiếng ting 28,5 s ≥ 0,1 s), ~10 âm tiết, hỏi người xem + mời theo dõi kênh. Ví dụ con dế: «Ở chỗ bạn bao nhiêu độ? Theo dõi Pivolto nhé.»
+- Với mẫu đã đo (con dế), Xưởng **tự áp** câu mở cố định «Nghe tiếng dế, đoán nhiệt độ.» và đoạn giữ tiếng gốc 2,05–14,55 s; bỏ `giu_tieng_goc` Codex tự khai (lượt thật 17/12 Codex khai 1,4–28,5 s làm Xưởng bỏ cả hai câu).
+- Tên kênh đọc theo bảng `loi_binh.PHAT_AM` (Pivolto → "Pi vôn tô"). Whisper không đo chắc được tên tự đặt: cần người nghe xác nhận.
+- Kiểm bằng Whisper trên bản đã ghép: câu mở có chữ "độ" (không "đột"), câu cuối nằm trước 28,5 s, và `loi_binh_vi.json` có 2 đoạn. Thiếu câu → nhật ký ghi "CẢNH BÁO: bản VI chỉ có N/2 câu".

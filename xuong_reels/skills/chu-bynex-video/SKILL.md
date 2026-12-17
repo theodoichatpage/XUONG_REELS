@@ -34,7 +34,7 @@ description: Dựng chữ Bynex cho video pixel trong Xưởng Reels, giữ cỡ
 ## Nút Theo dõi pixel khi được yêu cầu
 
 - Dùng Bynex, nền tối cạnh gãy pixel, viền theo màu nhấn của kênh. Giữ một dòng chữ. Con trỏ pixel bấm rồi nút đổi từ «+ THEO DÕI» sang «ĐÃ THEO DÕI». Căn sao cho không che mặt nhân vật, bộ đếm hoặc cột tên kênh.
-- Với yêu cầu chừa đúng 10 khung cuối, đếm theo khung đã xuất. Bản con dế có 896 khung ở 30 fps; CTA được vẽ từ chỉ số 817 đến 885, và khung 886–895 sạch CTA. Không dùng mốc đuôi mặc định khi người dùng chỉ định số khung. Kiểm khung 885 và từng khung trong đoạn sạch, giữ luồng âm thanh gốc của bản đang biên tập.
+- Với yêu cầu chừa đúng 10 khung cuối, đếm theo khung đã xuất. Từ 1.1.2 mọi bản xuất 24 fps CFR: bản con dế có **717 khung** (29,875 s, khung ra k lấy khung nguồn min(895, round(k×30/24))). CTA vẽ ở khung ra **654–706**, con trỏ bấm và tiếng ting ở **khung 684 (28,5 s)**, khung **707–716 sạch** CTA, chữ, lời và ting. Kiểm khung 706 và từng khung trong đoạn sạch.
 
 - Nút Xuất lấy tên từ ô Tên kênh của công việc. Hiện tên dưới nhãn đã dịch trong cùng thẻ, mỗi dòng có vùng riêng. Dùng Bynex khi bộ ký tự hỗ trợ, giữ chữ địa phương rõ nét trên lưới pixel ở các bản còn lại. Mặc định bật cho cấu hình mới. Tôn trọng tùy chọn Theo dõi pixel đã lưu.
 - Luồng dựng chung xác định tổng số khung trước khi dựng thẻ, tính theo tốc độ và giới hạn xuất. Khung cuối còn nút có chỉ số tổng số khung trừ 11. Đoạn ngắn từ 10 khung trở xuống để trống nút.
@@ -53,3 +53,15 @@ description: Dựng chữ Bynex cho video pixel trong Xưởng Reels, giữ cỡ
 - Bản TH dùng glyph Thai có sẵn và trình định hình chữ để giữ dấu đúng vị trí. Dùng Regular hoặc Bold theo độ dày nét của từng dòng trên video nguồn, sau khi đã cân cùng chiều cao thân chữ. Áp dụng cùng cách chọn độ đậm cho KO và JA.
 
 - Quy tắc chốt cho VI là chỉ dùng XFVN Bynex Regular, mỗi dòng nội dung chỉ vẽ một lần. Với EN, TH, KO và JA chọn Regular hoặc Bold theo độ đậm trong khung nguồn.
+
+## Số đo đã chốt cho mẫu con dế (Xưởng 1.1.2, đo trên video nguồn 720 × 1280)
+
+- **Thân chữ = chiều cao chữ H** (không tính dấu). Không cân theo hộp mực có dấu: cách cũ làm chữ VI chỉ cao ~26 px so với 42 px của gốc.
+  - Dòng chính 42 px (đỉnh thân y 180 / 232); cảnh 605–661 và 717–815 dùng hai dòng 28 px (y 180 / 218); "COUNT 14 SECONDS" 28 px tại y 284 (khung nguồn 44–115); "STOP!" 44 px tại y 176.
+  - Chữ phụ: CHIRPS 28 px (x 360, y 470); TEETH 28 px (y 868); "= 70 °F" 84 px; "≈ 21 °C" 28 px (từ khung 465); 55 °F 79 px (577–661); 70 °F ấm 79 px (689–717).
+- Bynex là phông vector: Regular cỡ 59 cho thân 42, cỡ 40 cho thân 28. Ký tự chuẩn đo thân theo thứ tiếng: H (VI/EN), ก (TH, nhân 0,82 để cân độ nặng với Latin), 가 (KO), 日 (JA).
+- Chọn kiểu: VI chỉ Regular; TH/KO/JA Bold (nét nguồn đậm). Viền tối nới 5×5 + bóng đổ lệch (+2, +2).
+- Dòng quá rộng 652 px: **ngắt dòng ở khoảng trắng / dấu câu gần giữa trước**, chỉ giảm cỡ khi vẫn không vừa (ghi vào báo cáo "giam_co"). Không bóp ngang.
+- Xóa chữ nguồn bằng trung vị từng hàng trời của **chính khung đó** (không dán khung 0 – từng để lại bóng nhiệt kế). Mặt nạ: nét sáng hơn mức trời + viền tối + điểm mép lệch màu trời > 22 quanh nét, nới 7 × 7, trừ vùng nhiệt kế/cột (x_cat, y_cat).
+- EN giữ nguyên chữ gốc (chỉ thay tên kênh trên cột). TH/KO/JA giữ số °F của nguồn; VI đổi nhãn nhiệt kế °C và các số lớn (12,8 °C, 21,1 °C).
+- Kiểm hồi quy: `tu_kiem.k_mau_de_vi` (68 dòng 4 thứ tiếng lệch ≤ 1,5 px, không dòng nào phải giảm cỡ) + ảnh A/B `outputs/Nghiem_thu_1.1.2/ab_chu_goc_vs_ban_dich.jpg`.
