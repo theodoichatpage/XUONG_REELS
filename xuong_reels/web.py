@@ -282,6 +282,7 @@ class Xuong:
 class _XuLy(BaseHTTPRequestHandler):
     xuong: Xuong
     lan_ping = [0.0]
+    da_dong = [0.0]
 
     def log_message(self, *a):   # yên lặng
         pass
@@ -342,6 +343,7 @@ class _XuLy(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         x = self.xuong
+        _XuLy.lan_ping[0] = time.time()
         if u.path in ("/", "/index.html"):
             return self._tep(THU_WEB / "index.html")
         if u.path in ("/app.css", "/app.js"):
@@ -371,6 +373,10 @@ class _XuLy(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urlparse(self.path)
         x, d = self.xuong, self._than()
+        _XuLy.lan_ping[0] = time.time()
+        if u.path == "/api/dong":          # cửa sổ báo đang đóng (pagehide)
+            _XuLy.da_dong[0] = time.time()
+            return self._json({"loi": ""})
         if u.path == "/api/san_xuat":
             return self._json({"loi": x.san_xuat(d.get("nguon", ""), d.get("cai_dat") or {})})
         if u.path == "/api/lam_lai":
@@ -431,26 +437,64 @@ def chay_may_chu(cong: int = 0) -> tuple[ThreadingHTTPServer, Xuong]:
     return sv, x
 
 
+def tat_dich_trong_ho_so(ho_so: Path) -> None:
+    """Giao diện là tiếng Việt: tắt bảng "Translate page…" của Edge trong hồ sơ riêng của cửa sổ Xưởng (1.2.7)."""
+    p = ho_so / "Default" / "Preferences"
+    try:
+        d = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+    except (OSError, ValueError):
+        d = {}
+    if (d.get("translate") or {}).get("enabled") is False:
+        return
+    d.setdefault("translate", {})["enabled"] = False
+    d.setdefault("intl", {})["accept_languages"] = "vi,en"
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
 def main(mo_cua_so: bool = True, cong: int = 0):
     sv, x = chay_may_chu(int(os.environ.get("XUONG_CONG_WEB") or cong))
     url = f"http://127.0.0.1:{sv.server_address[1]}/"
     x.log(f"Giao diện: {url}")
     print("GIAO_DIEN", url, flush=True)
+    cua_so = None
     if mo_cua_so:
         tdu = tim_trinh_duyet()
         if tdu:
             ho_so = thu_muc_du_lieu() / "cua_so"
+            tat_dich_trong_ho_so(ho_so)
             x0, y0, w, h = kich_thuoc_cua_so()
-            subprocess.Popen([tdu, f"--app={url}", f"--user-data-dir={ho_so}", f"--window-size={w},{h}",
-                              f"--window-position={x0},{y0}",
-                              "--no-first-run", "--no-default-browser-check", "--disable-features=Translate"])
+            cua_so = subprocess.Popen([tdu, f"--app={url}", f"--user-data-dir={ho_so}", f"--window-size={w},{h}",
+                                       f"--window-position={x0},{y0}",
+                                       "--no-first-run", "--no-default-browser-check", "--disable-features=Translate,TranslateUI,msEdgeTranslate", "--lang=vi"])
         else:
             import webbrowser
             webbrowser.open(url)
-    # Đóng cửa sổ (không còn hỏi trạng thái) → tắt Xưởng, trừ khi đang có tác vụ chạy.
-    _XuLy.lan_ping[0] = time.time() + 60
+    # Khi nào tắt Xưởng (1.2.7): Edge giảm hẹn giờ của cửa sổ thu nhỏ/bị che xuống ~1 lần/phút, nên "20 s không hỏi
+    # trạng thái" từng làm Xưởng tự tắt khi cửa sổ vẫn mở → khung video không phát được. Giờ:
+    #  - cửa sổ Edge riêng (hồ sơ riêng) còn sống → Xưởng sống; tiến trình đó thoát → cửa sổ đã đóng;
+    #  - Edge chuyển giao cho tiến trình khác (thoát ngay trong 15 s đầu) → dựa vào tin "đóng" từ trang (pagehide)
+    #    và một hạn dự phòng dài: 10 phút không có yêu cầu nào.
+    bat_dau = time.time()
+    thoat_thay = None
+    _XuLy.lan_ping[0] = bat_dau + 60
     while True:
         time.sleep(3)
-        if mo_cua_so and time.time() - _XuLy.lan_ping[0] > 20 and not x.dang_chay:
+        if not mo_cua_so or x.dang_chay:
+            continue
+        bay_gio = time.time()
+        if cua_so is not None:
+            if cua_so.poll() is None:
+                continue                               # cửa sổ còn mở
+            if thoat_thay is None:
+                thoat_thay = bay_gio
+            if thoat_thay - bat_dau > 15 and bay_gio - thoat_thay > 3:
+                break                                  # cửa sổ đã mở rồi mới thoát → người dùng đóng
+        if _XuLy.da_dong[0] and bay_gio - _XuLy.da_dong[0] > 8 and _XuLy.lan_ping[0] < _XuLy.da_dong[0] + 1:
+            break                                      # trang báo đóng và không mở lại
+        if bay_gio - _XuLy.lan_ping[0] > 600:
             break
     sv.shutdown()

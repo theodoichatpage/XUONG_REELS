@@ -172,9 +172,22 @@ function veKhung(k, x, s) {
 }
 function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
+// Máy chủ Xưởng không trả lời (đã tắt) → nói rõ thay vì để khung video im lặng.
+let daMat = false;
+function matKetNoi() {
+  if (daMat) return;
+  daMat = true;
+  document.body.classList.add("mat-ket-noi");
+  const kn = $("#ket-noi");
+  kn.textContent = "○ Xưởng đã tắt — mở lại Xưởng Reels";
+  kn.classList.remove("noi");
+}
+addEventListener("pagehide", () => { try { navigator.sendBeacon("/api/dong", "{}"); } catch (e) {} });
+
 async function capNhat() {
   let s;
-  try { s = await api("/api/trang_thai"); } catch (e) { return; }
+  try { s = await api("/api/trang_thai"); } catch (e) { matKetNoi(); return; }
+  if (daMat) { daMat = false; document.body.classList.remove("mat-ket-noi"); }
   tt = s;
   $("#phien-ban").textContent = "v" + s.phien_ban;
   const kn = $("#ket-noi");

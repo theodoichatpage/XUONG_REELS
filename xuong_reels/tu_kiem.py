@@ -386,6 +386,14 @@ def k_web():
             rq = urllib.request.Request(goc + "/video/en", headers={"Range": "bytes=100-199"})
             r = urllib.request.urlopen(rq)
             assert r.status == 206 and r.read() == mp4.read_bytes()[100:200]
+            # 1.2.7: đọc video cũng tính là cửa sổ còn mở (Edge giảm hẹn giờ khi thu nhỏ); trang báo đóng qua /api/dong
+            web._XuLy.lan_ping[0] = 0
+            urllib.request.urlopen(urllib.request.Request(goc + "/video/en", headers={"Range": "bytes=0-9"})).read()
+            assert web._XuLy.lan_ping[0] > 0, "đọc video không giữ Xưởng sống"
+            urllib.request.urlopen(urllib.request.Request(goc + "/api/dong", data=b"{}", method="POST")).read()
+            assert web._XuLy.da_dong[0] > 0
+            js = urllib.request.urlopen(goc + "/app.js").read().decode("utf-8")
+            assert "sendBeacon(\"/api/dong\"" in js and "matKetNoi()" in js
             dich = td / "luu.mp4"
             web._hop_thoai = lambda *a, **k: str(dich)
             assert x.tai_xuong("en") == "" and dich.read_bytes() == mp4.read_bytes()
@@ -399,7 +407,7 @@ def k_web():
                 os.environ.pop("XUONG_DU_LIEU", None)
             else:
                 os.environ["XUONG_DU_LIEU"] = cu_env
-    return "đủ 6 khung, Range 206, tải xuống chép đúng"
+    return "đủ 6 khung, Range 206, tải xuống chép đúng, đọc video giữ Xưởng sống, có tin đóng cửa sổ"
 
 
 def chay(mp4: str | None = None) -> int:

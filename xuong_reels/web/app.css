@@ -131,3 +131,7 @@ button, input, textarea { font: inherit; color: inherit; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--vien); border-radius: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* 1.2.7: máy chủ Xưởng đã tắt */
+body.mat-ket-noi #ket-noi { color: var(--loi); }
+body.mat-ket-noi .khung video { opacity: .35; }
