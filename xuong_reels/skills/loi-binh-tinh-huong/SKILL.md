@@ -18,3 +18,4 @@ description: Viết lời bình tiếng Việt cho VieNeu trong Xưởng Reels, 
 - Với mẫu đã đo (con dế), Xưởng **tự áp** câu mở cố định «Nghe tiếng dế, đoán nhiệt độ.» và đoạn giữ tiếng gốc 2,05–14,55 s; bỏ `giu_tieng_goc` Codex tự khai (lượt thật 17/12 Codex khai 1,4–28,5 s làm Xưởng bỏ cả hai câu).
 - Tên kênh đọc theo bảng `loi_binh.PHAT_AM` (Pivolto → "Pi vôn tô"). Whisper không đo chắc được tên tự đặt: cần người nghe xác nhận.
 - Kiểm bằng Whisper trên bản đã ghép: câu mở có chữ "độ" (không "đột"), câu cuối nằm trước 28,5 s, và `loi_binh_vi.json` có 2 đoạn. Thiếu câu → nhật ký ghi "CẢNH BÁO: bản VI chỉ có N/2 câu".
+- **VieNeu không tất định:** cùng câu, mỗi lần tạo cho âm khác nhau (17/12: VI `_02` ASR đúng "dế", `_03` cùng hình nhưng ASR nghe "giấy"). Sau mỗi lần tạo lại bản VI, kiểm câu đầu bằng Whisper sau khi tách nền. Bản đã đạt thì giữ, không chạy lại ngẫu nhiên để "cầu may".
